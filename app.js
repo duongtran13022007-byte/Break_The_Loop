@@ -55,13 +55,37 @@ const RATING_LABELS = {
   5: 'Rất hài lòng — 5/5'
 };
 
+const DEFAULT_AVATAR_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <defs>
+    <linearGradient id="bgGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#EEF2FF"/>
+      <stop offset="100%" stop-color="#DCE4FF"/>
+    </linearGradient>
+  </defs>
+  <rect width="128" height="128" fill="url(#bgGrad)"/>
+  <circle cx="64" cy="48" r="22" fill="#4F46E5"/>
+  <path d="M24 114c4-22 20-34 40-34s36 12 40 34" fill="#4F46E5"/>
+</svg>`;
+
+const DEFAULT_AVATAR_URL = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(DEFAULT_AVATAR_SVG)}`;
+window.DEFAULT_AVATAR_URL = DEFAULT_AVATAR_URL;
+
+function getAvatarUrl(profileOrUrl) {
+  const raw = typeof profileOrUrl === 'string'
+    ? profileOrUrl
+    : (profileOrUrl && typeof profileOrUrl.avatar_url === 'string' ? profileOrUrl.avatar_url : '');
+  const trimmed = raw.trim();
+  return trimmed ? trimmed : DEFAULT_AVATAR_URL;
+}
+
 let appState = {
   mode: hasRemoteBackend ? 'remote' : 'local',
   userId: null,
   profile: null,
   tasks: [],
   allProfiles: [],
-  pendingProofTaskId: null
+  pendingProofTaskId: null,
+  pendingAvatar: null
 };
 
 // ================= TIỆN ÍCH CHUNG =================
@@ -298,6 +322,9 @@ async function syncProfileStats() {
     if (Object.prototype.hasOwnProperty.call(appState.profile, 'last_checkin_date')) {
       updatePayload.last_checkin_date = appState.profile.last_checkin_date || null;
     }
+    if (Object.prototype.hasOwnProperty.call(appState.profile, 'avatar_url')) {
+      updatePayload.avatar_url = appState.profile.avatar_url || null;
+    }
     const { error } = await backend
       .from('profiles')
       .update(updatePayload)
@@ -338,6 +365,7 @@ async function loadRemoteUserData(user) {
       id: user.id,
       fullname,
       username,
+      avatar_url: null,
       streak: 0,
       xp: 50,
       completed_days_21: [],
@@ -529,6 +557,7 @@ document.getElementById('registerForm').addEventListener('submit', async e => {
         id: email,
         fullname,
         username: email.split('@')[0],
+        avatar_url: null,
         streak: 0,
         xp: 50,
         completed_days_21: [],
@@ -563,6 +592,7 @@ document.getElementById('demoLoginBtn').addEventListener('click', () => {
         id: demoEmail,
         fullname: 'Nguyễn Minh Anh',
         username: 'minhanh2026',
+        avatar_url: null,
         streak: 5,
         xp: 420,
         completed_days_21: [1, 2, 3, 4, 5],
@@ -652,10 +682,21 @@ function renderAll() {
   const challengePct = Math.min(100, Math.round((daysDoneCount / 21) * 100));
   const tierName = profile.streak >= 14 ? 'Bạch Kim 21N' : profile.streak >= 5 ? 'Bền bỉ' : 'Khởi động';
 
+  const avatarSrc = getAvatarUrl(profile);
   document.getElementById('userDisplayName').textContent = profile.fullname;
   document.getElementById('rightUserName').textContent = profile.fullname;
   document.getElementById('rightUserHandle').textContent = `@${profile.username}`;
-  document.getElementById('rightAvatarLetter').textContent = profile.fullname.charAt(0).toUpperCase();
+
+  const rightAvatarImg = document.getElementById('rightAvatarImg');
+  if (rightAvatarImg) {
+    rightAvatarImg.onerror = () => { rightAvatarImg.onerror = null; rightAvatarImg.src = DEFAULT_AVATAR_URL; };
+    rightAvatarImg.src = avatarSrc;
+  }
+  const mobileAvatarImg = document.getElementById('mobileAvatarImg');
+  if (mobileAvatarImg) {
+    mobileAvatarImg.onerror = () => { mobileAvatarImg.onerror = null; mobileAvatarImg.src = DEFAULT_AVATAR_URL; };
+    mobileAvatarImg.src = avatarSrc;
+  }
 
   document.getElementById('heroChallengePct').textContent = `${challengePct}%`;
   document.getElementById('heroChallengeBar').style.width = `${challengePct}%`;
@@ -929,6 +970,165 @@ window.openImageViewer = function (taskId) {
 
 document.getElementById('closeViewerModal').addEventListener('click', () => {
   document.getElementById('imageViewerModal').classList.add('hidden');
+});
+
+// ================= ẢNH ĐẠI DIỆN (AVATAR) & ẢNH MẶC ĐỊNH =================
+function cropAvatarToSquare(file, size = 256) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = ev => {
+      const img = new Image();
+      img.onload = () => {
+        const side = Math.min(img.width, img.height);
+        const sx = Math.floor((img.width - side) / 2);
+        const sy = Math.floor((img.height - side) / 2);
+        const canvas = document.createElement('canvas');
+        canvas.width = size;
+        canvas.height = size;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(img, sx, sy, side, side, 0, 0, size, size);
+        const dataUrl = canvas.toDataURL('image/jpeg', 0.86);
+        canvas.toBlob(
+          blob => {
+            if (!blob) {
+              reject(new Error('Không thể xử lý ảnh đại diện.'));
+              return;
+            }
+            resolve({ dataUrl, blob });
+          },
+          'image/jpeg',
+          0.86
+        );
+      };
+      img.onerror = () => reject(new Error('Tệp ảnh không hợp lệ.'));
+      img.src = ev.target.result;
+    };
+    reader.onerror = () => reject(new Error('Không thể đọc tệp ảnh.'));
+    reader.readAsDataURL(file);
+  });
+}
+
+function openAvatarModal() {
+  if (!appState.profile) return;
+  appState.pendingAvatar = null;
+  document.getElementById('avatarUploadForm').reset();
+  showInlineAlert('avatarError', '');
+
+  const hasCustom = Boolean(appState.profile.avatar_url && appState.profile.avatar_url.trim());
+  const previewImg = document.getElementById('avatarPreviewImg');
+  previewImg.onerror = () => { previewImg.onerror = null; previewImg.src = DEFAULT_AVATAR_URL; };
+  previewImg.src = getAvatarUrl(appState.profile);
+
+  const statusBadge = document.getElementById('avatarStatusBadge');
+  statusBadge.textContent = hasCustom ? 'Đang dùng ảnh cá nhân' : 'Đang dùng ảnh mặc định';
+  statusBadge.classList.toggle('custom', hasCustom);
+
+  document.getElementById('saveAvatarBtn').disabled = true;
+  document.getElementById('resetAvatarBtn').disabled = !hasCustom;
+  document.getElementById('avatarModal').classList.remove('hidden');
+}
+
+function closeAvatarModal() {
+  appState.pendingAvatar = null;
+  document.getElementById('avatarModal').classList.add('hidden');
+}
+
+document.getElementById('rightAvatarBtn').addEventListener('click', openAvatarModal);
+document.getElementById('mobileAvatarBtn').addEventListener('click', openAvatarModal);
+document.getElementById('closeAvatarModal').addEventListener('click', closeAvatarModal);
+document.getElementById('cancelAvatarBtn').addEventListener('click', closeAvatarModal);
+
+document.getElementById('avatarFileInput').addEventListener('change', async e => {
+  const file = e.target.files[0];
+  if (!file) return;
+  if (file.size > 5 * 1024 * 1024) {
+    showInlineAlert('avatarError', 'Dung lượng ảnh vượt quá 5MB. Vui lòng chọn ảnh nhẹ hơn.');
+    return;
+  }
+  showInlineAlert('avatarError', '');
+  try {
+    const cropped = await cropAvatarToSquare(file, 256);
+    appState.pendingAvatar = cropped;
+    document.getElementById('avatarPreviewImg').src = cropped.dataUrl;
+    const statusBadge = document.getElementById('avatarStatusBadge');
+    statusBadge.textContent = 'Ảnh mới (chưa lưu)';
+    statusBadge.classList.add('custom');
+    document.getElementById('saveAvatarBtn').disabled = false;
+  } catch (err) {
+    showInlineAlert('avatarError', err.message || 'Không thể xử lý ảnh. Vui lòng chọn ảnh khác.');
+  }
+});
+
+document.getElementById('avatarUploadForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  if (!appState.profile || !appState.pendingAvatar) return;
+
+  const saveBtn = document.getElementById('saveAvatarBtn');
+  saveBtn.disabled = true;
+  saveBtn.textContent = 'Đang lưu...';
+  showInlineAlert('avatarError', '');
+
+  try {
+    let finalAvatarUrl = appState.pendingAvatar.dataUrl;
+
+    if (appState.mode === 'remote') {
+      const bucket = CFG.STORAGE_BUCKET || 'task-proofs';
+      const filePath = `${appState.userId}/avatar_${Date.now()}.jpg`;
+      const { error: uploadErr } = await backend.storage
+        .from(bucket)
+        .upload(filePath, appState.pendingAvatar.blob, {
+          contentType: 'image/jpeg',
+          upsert: true
+        });
+      if (uploadErr) throw uploadErr;
+
+      const { data: pub } = backend.storage.from(bucket).getPublicUrl(filePath);
+      finalAvatarUrl = pub.publicUrl;
+
+      const { error: updErr } = await backend
+        .from('profiles')
+        .update({ avatar_url: finalAvatarUrl, updated_at: new Date().toISOString() })
+        .eq('id', appState.userId);
+      if (updErr) throw updErr;
+    }
+
+    appState.profile.avatar_url = finalAvatarUrl;
+    await syncProfileStats();
+    closeAvatarModal();
+    renderAll();
+    showToast('Đã cập nhật ảnh đại diện thành công.', 'success');
+  } catch (err) {
+    showInlineAlert('avatarError', 'Không thể lưu ảnh đại diện. Hãy đảm bảo đã chạy file supabase-setup.sql mới nhất.');
+  } finally {
+    saveBtn.disabled = false;
+    saveBtn.textContent = 'Lưu ảnh đại diện';
+  }
+});
+
+document.getElementById('resetAvatarBtn').addEventListener('click', async () => {
+  if (!appState.profile) return;
+  const resetBtn = document.getElementById('resetAvatarBtn');
+  resetBtn.disabled = true;
+  showInlineAlert('avatarError', '');
+
+  try {
+    if (appState.mode === 'remote') {
+      const { error } = await backend
+        .from('profiles')
+        .update({ avatar_url: null, updated_at: new Date().toISOString() })
+        .eq('id', appState.userId);
+      if (error) throw error;
+    }
+
+    appState.profile.avatar_url = null;
+    await syncProfileStats();
+    closeAvatarModal();
+    renderAll();
+    showToast('Đã khôi phục về ảnh đại diện mặc định.');
+  } catch (err) {
+    resetBtn.disabled = false;
+    showInlineAlert('avatarError', 'Không thể khôi phục ảnh mặc định lúc này. Vui lòng thử lại.');
+  }
 });
 
 // ================= BỎ LỠ & XÓA NHIỆM VỤ =================
@@ -1277,9 +1477,15 @@ function renderLeaderboard(currentProfile) {
     const rate = row.completion_rate || 0;
     const tr = document.createElement('tr');
     if (isMe) tr.className = 'is-me';
+    const rowAvatar = escapeHtml(getAvatarUrl(row));
     tr.innerHTML = `
       <td><span class="rank-num ${rankClass}">#${rank}</span></td>
-      <td>${escapeHtml(row.fullname)}${isMe ? ' — Bạn' : ''}</td>
+      <td>
+        <div class="table-user-cell">
+          <img class="table-avatar" src="${rowAvatar}" onerror="this.onerror=null;this.src=DEFAULT_AVATAR_URL" alt="" />
+          <span>${escapeHtml(row.fullname)}${isMe ? ' — Bạn' : ''}</span>
+        </div>
+      </td>
       <td>${(row.subjects || []).length} môn</td>
       <td>${row.streak || 0} ngày</td>
       <td>${row.xp || 0} XP</td>
@@ -1331,14 +1537,18 @@ function renderStudyMatches(currentProfile, m) {
         shared.length > 0 ? `đều đang học <strong>${escapeHtml(shared[0])}</strong>` : 'có nhịp độ học tập tương đồng'
       }. Kết nối để cùng nhắc bài và duy trì chuỗi.`;
     }
+    const peerAvatar = escapeHtml(getAvatarUrl(peer));
     const card = document.createElement('div');
     card.className = 'match-card';
     card.innerHTML = `
       <div>
         <div class="match-card-top">
-          <div>
-            <h4>${escapeHtml(peer.fullname)}</h4>
-            <p>${pSubj.length} môn học • Môn cần chú ý: ${escapeHtml(peer.most_late_subject || 'Chưa có')}</p>
+          <div class="match-peer-info">
+            <img class="match-avatar" src="${peerAvatar}" onerror="this.onerror=null;this.src=DEFAULT_AVATAR_URL" alt="" />
+            <div>
+              <h4>${escapeHtml(peer.fullname)}</h4>
+              <p>${pSubj.length} môn học • Môn cần chú ý: ${escapeHtml(peer.most_late_subject || 'Chưa có')}</p>
+            </div>
           </div>
           <span class="match-rate-badge">${peer.completion_rate || 0}%</span>
         </div>

@@ -139,7 +139,12 @@
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="3" x2="21" y1="6" y2="6"/><line x1="3" x2="21" y1="12" y2="12"/><line x1="3" x2="21" y1="18" y2="18"/></svg>
       </button>
       <span class="mobile-brand">Break The Loop</span>
-      <span class="rank-badge-sm">#<span id="mobileRankNumber">1</span></span>
+      <div class="mobile-header-right">
+        <span class="rank-badge-sm">#<span id="mobileRankNumber">1</span></span>
+        <button type="button" id="mobileAvatarBtn" class="mobile-avatar-btn" title="Đổi ảnh đại diện" aria-label="Đổi ảnh đại diện">
+          <img id="mobileAvatarImg" alt="Ảnh đại diện" />
+        </button>
+      </div>
     </header>
 
     <div id="sidebarBackdrop" class="sidebar-backdrop hidden"></div>
@@ -591,7 +596,12 @@
     <aside class="right-panel">
       <div class="profile-summary-bar">
         <div class="user-identity">
-          <div class="avatar-badge" id="rightAvatarLetter">H</div>
+          <button type="button" id="rightAvatarBtn" class="avatar-trigger" title="Nhấn để đổi ảnh đại diện" aria-label="Đổi ảnh đại diện">
+            <img id="rightAvatarImg" class="avatar-img" alt="Ảnh đại diện" />
+            <span class="avatar-edit-badge" aria-hidden="true">
+              <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></svg>
+            </span>
+          </button>
           <div class="user-meta">
             <strong id="rightUserName">Học viên</strong>
             <small id="rightUserHandle">@hocvien</small>
@@ -711,6 +721,49 @@
       <div class="viewer-frame">
         <img id="viewerImg" class="viewer-full-img" alt="Ảnh bằng chứng" />
       </div>
+    </div>
+  </div>
+
+  <!-- ================= MODAL ĐỔI ẢNH ĐẠI DIỆN (AVATAR) ================= -->
+  <div id="avatarModal" class="modal-overlay hidden">
+    <div class="modal-card">
+      <div class="modal-header">
+        <div>
+          <h3>Ảnh đại diện cá nhân</h3>
+          <p class="modal-subtitle">Tự động căn giữa tỷ lệ 1:1 hoặc khôi phục ảnh mặc định.</p>
+        </div>
+        <button type="button" id="closeAvatarModal" class="modal-close" aria-label="Đóng">&times;</button>
+      </div>
+
+      <form id="avatarUploadForm">
+        <div class="avatar-modal-stage">
+          <div class="avatar-preview-ring">
+            <img id="avatarPreviewImg" class="avatar-preview-large" alt="Xem trước ảnh đại diện" />
+          </div>
+          <span id="avatarStatusBadge" class="avatar-status-chip">Đang dùng ảnh mặc định</span>
+        </div>
+
+        <label class="upload-dropzone compact-dropzone" for="avatarFileInput">
+          <input type="file" id="avatarFileInput" accept="image/jpeg,image/png,image/webp" hidden />
+          <div class="upload-placeholder">
+            <div class="upload-icon-circle">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></svg>
+            </div>
+            <strong>Chọn ảnh từ thiết bị</strong>
+            <span>Hỗ trợ JPG, PNG, WEBP — tối đa 5MB</span>
+          </div>
+        </label>
+
+        <div id="avatarError" class="form-alert hidden" style="margin-top: 12px;"></div>
+
+        <div class="avatar-modal-footer">
+          <button type="button" id="resetAvatarBtn" class="btn btn-outline btn-sm">Khôi phục ảnh mặc định</button>
+          <div class="modal-actions" style="margin-top: 0;">
+            <button type="button" id="cancelAvatarBtn" class="btn btn-outline btn-sm">Đóng</button>
+            <button type="submit" id="saveAvatarBtn" class="btn btn-primary btn-sm" disabled>Lưu ảnh đại diện</button>
+          </div>
+        </div>
+      </form>
     </div>
   </div>
 
