@@ -529,7 +529,7 @@ document.getElementById('registerForm').addEventListener('submit', async e => {
         id: email,
         fullname,
         username: email.split('@')[0],
-        streak: 0,
+          streak: 0,
         xp: 50,
         completed_days_21: [],
         last_checkin_date: null,
@@ -563,7 +563,7 @@ document.getElementById('demoLoginBtn').addEventListener('click', () => {
         id: demoEmail,
         fullname: 'Nguyễn Minh Anh',
         username: 'minhanh2026',
-        streak: 5,
+          streak: 5,
         xp: 420,
         completed_days_21: [1, 2, 3, 4, 5],
         last_checkin_date: yesterday,
@@ -689,6 +689,7 @@ function renderAll() {
 
   renderTasks(tasks);
   render21Days(profile);
+  renderWeeklyStreakTracker(profile);
   renderLeaderboard(profile);
   renderStudyMatches(profile, m);
   renderWeeklySummary(tasks);
@@ -930,6 +931,7 @@ window.openImageViewer = function (taskId) {
 document.getElementById('closeViewerModal').addEventListener('click', () => {
   document.getElementById('imageViewerModal').classList.add('hidden');
 });
+
 
 // ================= BỎ LỠ & XÓA NHIỆM VỤ =================
 window.missTask = async function (taskId) {
@@ -1256,6 +1258,82 @@ function startMidnightWatcher() {
       countdownEl.textContent = getCountdownToMidnight();
     }
   }, 1000);
+}
+
+function renderWeeklyStreakTracker(profile) {
+  const stripEl = document.getElementById('weeklyStreakStrip');
+  const countEl = document.getElementById('rightStreakCount');
+  const pillEl = document.getElementById('rightStreakPill');
+  const captionEl = document.getElementById('streakTrackerCaption');
+  if (!stripEl || !countEl || !captionEl) return;
+
+  const streak = Math.max(0, Number(profile?.streak) || 0);
+  const state = getCheckinState(profile);
+  const { checkedInToday, meta } = state;
+
+  countEl.textContent = `${streak} ngày`;
+  if (pillEl) pillEl.classList.toggle('active', streak > 0);
+
+  // Tập hợp các ngày thực tế thuộc chuỗi hiện tại + lịch sử điểm danh
+  const activeDates = new Set(
+    Object.values(meta?.dayDates || {}).filter(v => typeof v === 'string' && v.length === 10)
+  );
+  if (streak > 0) {
+    const anchorOffset = checkedInToday ? 0 : -1;
+    for (let k = 0; k < streak; k++) {
+      activeDates.add(getOffsetDateStr(anchorOffset - k));
+    }
+  }
+
+  const now = new Date();
+  const todayIdx = (now.getDay() + 6) % 7; // 0 = T2 ... 6 = CN
+  const dayLabels = ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'];
+  const checkSvg = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>`;
+
+  stripEl.innerHTML = '';
+  for (let i = 0; i < 7; i++) {
+    const offset = i - todayIdx;
+    const dateStr = getOffsetDateStr(offset);
+    const isToday = i === todayIdx;
+    const isFuture = i > todayIdx;
+    const isDone = activeDates.has(dateStr);
+
+    let dotClass = 'streak-day-dot';
+    let innerHtml = '';
+    let titleText = `${dayLabels[i]} (${formatShortDate(dateStr)})`;
+
+    if (isDone) {
+      dotClass += isToday ? ' done is-today' : ' done';
+      innerHtml = checkSvg;
+      titleText += ' — Đã duy trì chuỗi';
+    } else if (isToday) {
+      dotClass += ' today-pending';
+      innerHtml = '•';
+      titleText += ' — Hôm nay (chưa điểm danh)';
+    } else if (isFuture) {
+      dotClass += ' upcoming';
+      titleText += ' — Sắp tới';
+    } else {
+      titleText += ' — Chưa hoàn thành';
+    }
+
+    const col = document.createElement('div');
+    col.className = `streak-day-col${isToday ? ' is-today' : ''}`;
+    col.title = titleText;
+    col.innerHTML = `
+      <span class="${dotClass}">${innerHtml}</span>
+      <span class="streak-day-label">${dayLabels[i]}</span>
+    `;
+    stripEl.appendChild(col);
+  }
+
+  if (streak === 0) {
+    captionEl.textContent = 'Chưa có chuỗi ngày liên tiếp. Hoàn thành hôm nay để khởi động chuỗi!';
+  } else if (checkedInToday) {
+    captionEl.textContent = `Đã giữ vững chuỗi ${streak} ngày liên tiếp. Tiếp tục phát huy vào ngày mai!`;
+  } else {
+    captionEl.textContent = `Đang có chuỗi ${streak} ngày — điểm danh hôm nay để nâng lên ${streak + 1} ngày.`;
+  }
 }
 
 // ================= ĐUA TOP & GHÉP CẶP =================
