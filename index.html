@@ -139,12 +139,7 @@
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="3" x2="21" y1="6" y2="6"/><line x1="3" x2="21" y1="12" y2="12"/><line x1="3" x2="21" y1="18" y2="18"/></svg>
       </button>
       <span class="mobile-brand">Break The Loop</span>
-      <div class="mobile-header-right">
-        <span class="rank-badge-sm">#<span id="mobileRankNumber">1</span></span>
-        <button type="button" id="mobileAvatarBtn" class="mobile-avatar-btn" title="Đổi ảnh đại diện" aria-label="Đổi ảnh đại diện">
-          <img id="mobileAvatarImg" alt="Ảnh đại diện" />
-        </button>
-      </div>
+      <span class="rank-badge-sm">#<span id="mobileRankNumber">1</span></span>
     </header>
 
     <div id="sidebarBackdrop" class="sidebar-backdrop hidden"></div>
@@ -187,6 +182,14 @@
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-3 3"/></svg>
             <span>Báo cáo tuần</span>
           </button>
+          <button type="button" class="nav-item" data-view="schedule">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+            <span>Lịch học & Đồng hồ</span>
+          </button>
+          <button type="button" class="nav-item" data-view="messages">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+            <span>Nhắn tin & Bạn bè</span>
+          </button>
           <button type="button" class="nav-item" data-view="feedback">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
             <span>Đánh giá & Góp ý</span>
@@ -198,10 +201,9 @@
         <div class="discipline-box">
           <div class="discipline-head">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
-            <span>Tổng kết cuối ngày</span>
+            <span>Theo dõi tự động</span>
           </div>
-          <p>Hoàn thành toàn bộ bài kèm bằng chứng để chốt điểm danh hôm nay (mỗi ngày 1 lần). Bỏ lỡ bị trừ 30 XP.</p>
-          <button type="button" id="simulateDayBtn" class="btn-sidebar-action">Kiểm tra cuối ngày</button>
+          <p id="autoDayStatusText">Tự chốt điểm danh khi hoàn thành các mục hôm nay. Việc chưa xong có thể dời sang ngày mai không bị phạt.</p>
         </div>
 
         <button type="button" id="logoutBtn" class="nav-item nav-logout">
@@ -219,11 +221,11 @@
           <div class="hero-copy">
             <span class="hero-eyebrow" id="heroDateLine">Kế hoạch học tập hôm nay</span>
             <h1>Xin chào trở lại, <span id="userDisplayName">Học viên</span></h1>
-            <p>Phá vỡ thói quen trì hoãn bằng cách lập kế hoạch môn học, nộp ảnh bằng chứng đúng hạn và điểm danh đều đặn mỗi ngày.</p>
+            <p>Giảm áp lực bắt đầu bằng danh sách tick 1 chạm, tự đánh giá chất lượng hoàn thành và dời lịch linh hoạt không bị phạt.</p>
             <div class="hero-actions">
               <button type="button" class="btn btn-primary" data-jump="subjects">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="12" x2="12" y1="5" y2="19"/><line x1="5" x2="19" y1="12" y2="12"/></svg>
-                Thêm môn học & Nhiệm vụ
+                Mở danh sách tick
               </button>
               <button type="button" class="btn btn-outline" data-jump="leaderboard">Xem bảng xếp hạng</button>
             </div>
@@ -249,7 +251,7 @@
             <h2>Tổng quan chuỗi học tập</h2>
             <p class="section-sub">Cập nhật tự động theo kết quả hoàn thành nhiệm vụ</p>
           </div>
-          <span id="penaltyAlertBadge" class="alert-chip danger hidden">Đã trừ 30 XP do trễ hạn</span>
+          <span id="penaltyAlertBadge" class="alert-chip neutral hidden">Có việc chờ dời từ hôm trước</span>
         </div>
 
         <div class="kpi-grid">
@@ -324,7 +326,7 @@
               <strong id="mostLateSubject">Chưa có</strong>
               <span id="lateCountText" class="late-sub-text">Đúng hạn 100%</span>
             </div>
-            <p class="metric-caption">Cơ sở ghép cặp bạn học hỗ trợ nhắc bài</p>
+            <p class="metric-caption">Cơ sở ghép cặp bạn đồng hành học tập</p>
           </div>
         </div>
 
@@ -333,6 +335,10 @@
             <div class="section-bar compact">
               <h2>Nhiệm vụ ưu tiên</h2>
               <button type="button" class="text-link" data-jump="subjects">Xem tất cả</button>
+            </div>
+            <div class="calm-mode-bar" id="dashCalmBar" style="margin-bottom:10px;">
+              <button type="button" class="calm-chip active" data-calm-mode="all">Tất cả</button>
+              <button type="button" class="calm-chip" data-calm-mode="one">Hơi ngợp — chỉ 1 việc</button>
             </div>
             <div id="dashboardTodayTasks" class="task-list"></div>
           </div>
@@ -350,39 +356,93 @@
       <!-- VIEW 2: MÔN HỌC & BẰNG CHỨNG -->
       <section id="view-subjects" class="view-section hidden">
         <div class="page-head">
-          <h1>Quản lý môn học & Bằng chứng</h1>
-          <p>Thiết lập mục tiêu học tập cụ thể, nộp ảnh bài làm để xác nhận hoàn thành và nhận điểm XP.</p>
+          <h1>Tick nhiệm vụ hôm nay</h1>
+          <p>Chọn nhanh mục cần làm và đánh dấu trực tiếp khi xong. Không cần điền biểu mẫu dài mỗi lần học.</p>
         </div>
 
-        <form id="addTaskForm" class="surface-card form-grid">
-          <div class="form-group">
-            <label for="subjectInput">Tên môn học</label>
-            <input type="text" id="subjectInput" placeholder="Ví dụ: Giải tích 1, Tiếng Anh B1" required />
+        <div class="surface-card calm-panel">
+          <div class="calm-panel-top">
+            <div>
+              <strong>Hôm nay bạn đang thấy thế nào?</strong>
+              <span class="section-sub" style="display:block;">Thu gọn danh sách hoặc gỡ chỗ đang bị kẹt thay vì chờ thông báo nhắc.</span>
+            </div>
+            <div class="calm-mode-bar" id="frictionModeBar">
+              <button type="button" class="calm-chip active" data-calm-mode="all">Đủ năng lượng</button>
+              <button type="button" class="calm-chip" data-calm-mode="one">Hơi ngợp (chỉ 1 việc)</button>
+              <button type="button" class="calm-chip" data-calm-mode="blocked">Khó bắt đầu?</button>
+            </div>
           </div>
-          <div class="form-group">
-            <label for="taskTitleInput">Nội dung nhiệm vụ</label>
-            <input type="text" id="taskTitleInput" placeholder="Ví dụ: Hoàn thành 20 câu bài tập chương 3" required />
-          </div>
-          <div class="form-group">
-            <label for="deadlineInput">Hạn chót</label>
-            <input type="date" id="deadlineInput" required />
-          </div>
-          <div class="form-group">
-            <label for="xpRewardInput">Mức điểm thưởng</label>
-            <select id="xpRewardInput">
-              <option value="20">+20 XP — Nhiệm vụ ngắn</option>
-              <option value="40" selected>+40 XP — Bài tập tiêu chuẩn</option>
-              <option value="60">+60 XP — Ôn tập chuyên sâu</option>
-            </select>
-          </div>
-          <div class="form-actions full-span">
-            <button type="submit" class="btn btn-primary">Thêm vào kế hoạch</button>
-          </div>
-        </form>
 
-        <div class="section-bar" style="margin-top: 24px;">
-          <h2>Danh sách nhiệm vụ</h2>
-          <span class="section-sub">Chọn "Nộp bằng chứng" để tải ảnh xác thực</span>
+          <div id="blockedHelperBox" class="blocked-helper hidden">
+            <span class="blocked-label">Thường không phải bạn quên — đâu là lý do đang làm bạn ngại động vào?</span>
+            <div class="reason-chip-row">
+              <button type="button" class="reason-chip" data-reason="big">Nhiệm vụ nhìn quá to</button>
+              <button type="button" class="reason-chip" data-reason="unclear">Chưa rõ bước đầu tiên</button>
+              <button type="button" class="reason-chip" data-reason="perfect">Sợ làm chưa tốt / sai</button>
+              <button type="button" class="reason-chip" data-reason="tired">Đang mệt, khó tập trung</button>
+            </div>
+            <p id="blockedSuggestionText" class="blocked-suggestion">Chọn 1 lý do ở trên để đổi cách tiếp cận cho nhẹ hơn.</p>
+          </div>
+        </div>
+
+        <div class="surface-card quick-tick-card" style="margin-top: 16px;">
+          <div class="quick-block">
+            <div class="quick-label">1. Chọn môn đang làm (bấm 1 chạm)</div>
+            <div id="quickSubjectChips" class="subject-pick-row"></div>
+          </div>
+
+          <form id="quickAddForm" class="quick-add-row">
+            <input type="hidden" id="quickSelectedSubject" value="Giải tích 1" />
+            <input type="text" id="quickTaskTitleInput" placeholder="Gõ ngắn 1 việc cần tick (ví dụ: Làm 5 câu chương 2)..." required />
+            <button type="submit" class="btn btn-primary btn-sm">+ Thêm & tick</button>
+          </form>
+
+          <div class="quick-block" style="margin-top: 12px;">
+            <div class="quick-label">Hoặc bấm chọn nhanh nhiệm vụ mẫu (không cần gõ)</div>
+            <div id="quickPresetGrid" class="preset-task-grid"></div>
+          </div>
+
+          <details class="advanced-details">
+            <summary>Tùy chỉnh nâng cao (hạn chót riêng, mức XP, quản lý môn học)</summary>
+            <div class="advanced-inner">
+              <form id="addTaskForm" class="form-grid">
+                <div class="form-group">
+                  <label for="subjectInput">Tên môn học</label>
+                  <input type="text" id="subjectInput" placeholder="Ví dụ: Giải tích 1, Tiếng Anh B1" required />
+                </div>
+                <div class="form-group">
+                  <label for="taskTitleInput">Nội dung nhiệm vụ</label>
+                  <input type="text" id="taskTitleInput" placeholder="Ví dụ: Hoàn thành 20 câu bài tập chương 3" required />
+                </div>
+                <div class="form-group">
+                  <label for="deadlineInput">Hạn chót</label>
+                  <input type="date" id="deadlineInput" required />
+                </div>
+                <div class="form-group">
+                  <label for="xpRewardInput">Mức điểm thưởng</label>
+                  <select id="xpRewardInput">
+                    <option value="20">+20 XP — Nhiệm vụ ngắn</option>
+                    <option value="40" selected>+40 XP — Bài tập tiêu chuẩn</option>
+                    <option value="60">+60 XP — Ôn tập chuyên sâu</option>
+                  </select>
+                </div>
+                <div class="form-actions full-span">
+                  <button type="submit" class="btn btn-outline btn-sm">Thêm vào kế hoạch</button>
+                </div>
+              </form>
+
+              <div class="section-bar" style="margin-top: 18px;">
+                <h2 style="font-size: 14px;">Môn học đang theo dõi</h2>
+                <span class="section-sub">Đổi tên hoặc hủy toàn bộ môn học</span>
+              </div>
+              <div id="subjectManagerList" class="subject-chip-list"></div>
+            </div>
+          </details>
+        </div>
+
+        <div class="section-bar" style="margin-top: 22px;">
+          <h2>Danh sách tick</h2>
+          <span class="section-sub">Bấm ô vuông để xác nhận chất lượng hoàn thành (bấm lại nếu muốn bỏ tick)</span>
         </div>
         <div id="fullTaskList" class="task-list"></div>
       </section>
@@ -478,6 +538,9 @@
             <option value="same-late">Cùng môn hay trễ hạn</option>
           </select>
         </div>
+        <div class="search-bar-row">
+          <input type="search" id="buddySearchInput" class="search-input" placeholder="Tìm bạn học theo họ tên, @username hoặc tên môn học..." aria-label="Tìm kiếm bạn học" />
+        </div>
         <div id="studyMatchGrid" class="match-grid"></div>
       </section>
 
@@ -507,6 +570,14 @@
               <tbody id="weeklySummaryBody"></tbody>
             </table>
           </div>
+        </div>
+
+        <div class="surface-card" style="margin-top: 18px;">
+          <div class="section-bar" style="margin-top: 0;">
+            <h2>Tự soát chất lượng hoàn thành</h2>
+            <span class="section-sub">Nhìn trung thực cách mình đã hoàn thành các mục</span>
+          </div>
+          <div id="weeklyQualitySummary" class="quality-stat-grid"></div>
         </div>
       </section>
 
@@ -589,6 +660,129 @@
             </div>
           </div>
         </div>
+
+        <div class="surface-card" style="margin-top: 20px;">
+          <div class="section-bar" style="margin-top: 0;">
+            <h2>Đánh giá & Góp ý gần đây</h2>
+            <span id="avgRatingBadge" class="rank-pill">Chưa có đánh giá</span>
+          </div>
+          <div id="recentFeedbackList" class="task-list"></div>
+        </div>
+      </section>
+
+      <!-- VIEW 7: LỊCH HỌC & ĐỒNG HỒ -->
+      <section id="view-schedule" class="view-section hidden">
+        <div class="page-head">
+          <h1>Lịch học & Đồng hồ tập trung</h1>
+          <p>Đếm ngược phiên học, theo dõi hạn bài tập theo lịch tháng và đặt khung giờ học tập mỗi ngày.</p>
+        </div>
+
+        <div class="schedule-top-grid">
+          <div class="surface-card timer-card">
+            <div class="timer-presets" role="group" aria-label="Chọn thời lượng tập trung">
+              <button type="button" class="preset-btn active" data-minutes="25" data-mode="focus">25 phút</button>
+              <button type="button" class="preset-btn" data-minutes="50" data-mode="focus">50 phút</button>
+              <button type="button" class="preset-btn" data-minutes="15" data-mode="break">Nghỉ 15p</button>
+            </div>
+            <div class="timer-display" id="focusTimerDisplay">25:00</div>
+            <div class="timer-progress-track">
+              <div id="focusTimerProgress" class="timer-progress-fill" style="width: 100%;"></div>
+            </div>
+            <p class="timer-status" id="focusTimerStatus">Sẵn sàng bắt đầu phiên tập trung (+10 XP khi hoàn thành)</p>
+            <div class="timer-custom-row">
+              <input type="number" id="customMinutesInput" min="1" max="180" value="25" aria-label="Số phút tùy chỉnh" />
+              <button type="button" id="applyCustomTimerBtn" class="btn btn-outline btn-sm">Đặt phút</button>
+            </div>
+            <div class="timer-actions">
+              <button type="button" id="timerStartPauseBtn" class="btn btn-primary">Bắt đầu</button>
+              <button type="button" id="timerResetBtn" class="btn btn-outline">Đặt lại</button>
+            </div>
+            <div class="midnight-box">
+              <span>Đếm ngược đến 00:00 (mở khóa ngày mới)</span>
+              <strong id="scheduleMidnightCountdown">--:--:--</strong>
+            </div>
+          </div>
+
+          <div class="surface-card">
+            <div class="calendar-head">
+              <button type="button" id="calPrevMonthBtn" class="btn btn-outline btn-sm" aria-label="Tháng trước">&larr;</button>
+              <h3 id="calendarMonthLabel">Tháng --/----</h3>
+              <button type="button" id="calNextMonthBtn" class="btn btn-outline btn-sm" aria-label="Tháng sau">&rarr;</button>
+            </div>
+            <div class="calendar-weekdays">
+              <span>T2</span><span>T3</span><span>T4</span><span>T5</span><span>T6</span><span>T7</span><span>CN</span>
+            </div>
+            <div id="calendarDaysGrid" class="calendar-days-grid"></div>
+            <div class="calendar-legend">
+              <span><i class="cal-dot"></i> Hạn nhiệm vụ</span>
+              <span><i class="cal-dot sched"></i> Ca học đã đặt</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="surface-card" style="margin-top: 20px;">
+          <div class="section-bar" style="margin-top: 0;">
+            <h2 id="selectedDateTitle">Khung giờ ngày hôm nay</h2>
+            <span class="section-sub">Xem hạn bài tập và quản lý ca học trong ngày</span>
+          </div>
+          <form id="addScheduleForm" class="form-grid" style="margin-bottom: 18px;">
+            <div class="form-group">
+              <label for="schedStartInput">Giờ bắt đầu</label>
+              <input type="time" id="schedStartInput" value="19:30" required />
+            </div>
+            <div class="form-group">
+              <label for="schedEndInput">Giờ kết thúc</label>
+              <input type="time" id="schedEndInput" value="20:30" required />
+            </div>
+            <div class="form-group">
+              <label for="schedSubjectInput">Môn học</label>
+              <input type="text" id="schedSubjectInput" placeholder="Ví dụ: Giải tích 1" required />
+            </div>
+            <div class="form-group">
+              <label for="schedNoteInput">Ghi chú ngắn</label>
+              <input type="text" id="schedNoteInput" placeholder="Ví dụ: Hoàn thành 10 bài chương 2" />
+            </div>
+            <div class="form-actions full-span">
+              <button type="submit" class="btn btn-primary btn-sm">Thêm khung giờ</button>
+            </div>
+          </form>
+          <div id="scheduleDayDeadlines" style="margin-bottom: 14px;"></div>
+          <div id="scheduleDayItems" class="task-list"></div>
+        </div>
+      </section>
+
+      <!-- VIEW 8: NHẮN TIN & BẠN BÈ -->
+      <section id="view-messages" class="view-section hidden">
+        <div class="page-head">
+          <h1>Nhắn tin & Bạn bè</h1>
+          <p>Trao đổi bài tập, giữ nhịp học tập và đồng hành cùng bạn bè trong cộng đồng.</p>
+        </div>
+
+        <div class="chat-shell surface-card no-pad">
+          <aside class="chat-sidebar">
+            <div class="chat-sidebar-search">
+              <input type="search" id="chatFriendSearchInput" class="search-input" placeholder="Tìm bạn theo tên hoặc @username..." aria-label="Tìm bạn để nhắn tin" />
+            </div>
+            <div id="chatFriendList" class="chat-friend-list"></div>
+          </aside>
+
+          <div class="chat-main">
+            <div class="chat-header">
+              <div>
+                <h3 id="chatActiveName">Chọn một người bạn</h3>
+                <p id="chatActiveMeta" class="section-sub">Nhấn vào tên bên trái để bắt đầu trò chuyện.</p>
+              </div>
+              <button type="button" id="chatRefreshBtn" class="btn btn-outline btn-sm hidden">Làm mới</button>
+            </div>
+            <div id="chatMessagesBox" class="chat-messages">
+              <div class="empty-state">Chọn một học viên bên trái để xem lịch sử trò chuyện.</div>
+            </div>
+            <form id="chatSendForm" class="chat-input-bar">
+              <input type="text" id="chatMessageInput" placeholder="Nhập tin nhắn..." disabled autocomplete="off" />
+              <button type="submit" id="chatSendBtn" class="btn btn-primary btn-sm" disabled>Gửi</button>
+            </form>
+          </div>
+        </div>
       </section>
     </main>
 
@@ -596,12 +790,7 @@
     <aside class="right-panel">
       <div class="profile-summary-bar">
         <div class="user-identity">
-          <button type="button" id="rightAvatarBtn" class="avatar-trigger" title="Nhấn để đổi ảnh đại diện" aria-label="Đổi ảnh đại diện">
-            <img id="rightAvatarImg" class="avatar-img" alt="Ảnh đại diện" />
-            <span class="avatar-edit-badge" aria-hidden="true">
-              <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></svg>
-            </span>
-          </button>
+          <div class="avatar-badge" id="rightAvatarLetter">H</div>
           <div class="user-meta">
             <strong id="rightUserName">Học viên</strong>
             <small id="rightUserHandle">@hocvien</small>
@@ -645,26 +834,18 @@
       <div class="right-section">
         <div class="consistency-box">
           <div class="consistency-head">
-            <h3>Nhịp độ học tập</h3>
-            <span>7 ngày qua</span>
+            <h3>Chuỗi học tập tuần này</h3>
+            <span id="rightStreakPill" class="streak-mini-pill">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"/></svg>
+              <strong id="rightStreakCount">0 ngày</strong>
+            </span>
           </div>
-          <svg viewBox="0 0 260 116" class="area-chart" aria-hidden="true">
-            <defs>
-              <linearGradient id="indigoArea" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stop-color="#4F46E5" stop-opacity="0.22" />
-                <stop offset="100%" stop-color="#4F46E5" stop-opacity="0.01" />
-              </linearGradient>
-            </defs>
-            <line x1="10" y1="30" x2="250" y2="30" stroke="#E2E8F0" stroke-dasharray="3 3" stroke-width="1"/>
-            <line x1="10" y1="68" x2="250" y2="68" stroke="#E2E8F0" stroke-dasharray="3 3" stroke-width="1"/>
-            <path d="M10,92 C45,52 75,78 110,54 C145,30 180,66 215,34 C232,20 242,28 250,24 L250,108 L10,108 Z" fill="url(#indigoArea)" />
-            <path d="M10,92 C45,52 75,78 110,54 C145,30 180,66 215,34 C232,20 242,28 250,24" fill="none" stroke="#4F46E5" stroke-width="2.5" stroke-linecap="round" />
-            <circle cx="110" cy="54" r="3.5" fill="#4F46E5" />
-            <circle cx="215" cy="34" r="4.5" fill="#FFFFFF" stroke="#4F46E5" stroke-width="2.5" />
-          </svg>
-          <div class="chart-days">
-            <span>T2</span><span>T3</span><span>T4</span><span>T5</span><span>T6</span><span>T7</span><span>CN</span>
-          </div>
+
+          <div id="weeklyStreakStrip" class="streak-week-strip" aria-label="Tiến độ chuỗi 7 ngày trong tuần"></div>
+
+          <p id="streakTrackerCaption" class="streak-tracker-caption">
+            Điểm danh hôm nay để bắt đầu chuỗi học tập liên tiếp.
+          </p>
         </div>
       </div>
     </aside>
@@ -675,34 +856,63 @@
     <div class="modal-card">
       <div class="modal-header">
         <div>
-          <h3>Nộp ảnh bằng chứng</h3>
+          <h3>Xác nhận hoàn thành nhanh</h3>
           <p id="proofTaskTitle" class="modal-subtitle">Môn học — Nhiệm vụ</p>
         </div>
         <button type="button" id="closeProofModal" class="modal-close" aria-label="Đóng">&times;</button>
       </div>
 
       <form id="proofUploadForm">
-        <label class="upload-dropzone" for="proofFileInput">
-          <input type="file" id="proofFileInput" accept="image/*" required hidden />
-          <div id="uploadPlaceholder" class="upload-placeholder">
-            <div class="upload-icon-circle">
-              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" x2="12" y1="3" y2="15"/></svg>
-            </div>
-            <strong>Chọn ảnh bài làm hoặc ảnh chụp màn hình</strong>
-            <span>Định dạng JPG, PNG, WEBP — tối đa 5MB</span>
+        <div class="form-group">
+          <label>1. Mức hoàn thành thực tế</label>
+          <div class="quality-pick-grid" id="proofQualityGroup">
+            <button type="button" class="quality-opt" data-quality="partial">
+              <strong>Đạt một phần</strong>
+              <span>60% XP • Làm được một nửa</span>
+            </button>
+            <button type="button" class="quality-opt active" data-quality="good">
+              <strong>Hoàn thành tốt</strong>
+              <span>100% XP • Xong đúng mục tiêu</span>
+            </button>
+            <button type="button" class="quality-opt" data-quality="deep">
+              <strong>Làm sâu</strong>
+              <span>+10 XP • Hiểu kỹ, tự làm</span>
+            </button>
           </div>
-          <img id="proofPreviewImg" class="proof-preview hidden" alt="Xem trước ảnh bằng chứng" />
+          <input type="hidden" id="proofQualityInput" value="good" />
+        </div>
+
+        <div class="form-group" style="margin-top: 14px;">
+          <label for="proofNoteInput">2. Kết quả cụ thể vừa xong (1 câu ngắn)</label>
+          <input type="text" id="proofNoteInput" placeholder="Ví dụ: Đúng 8/10 câu, tự giải không nhìn lời giải..." required />
+        </div>
+
+        <label class="honesty-check-row">
+          <input type="checkbox" id="proofHonestCheck" checked />
+          <span>Tôi tự làm và hiểu phần chính (bỏ chọn sẽ gắn nhãn "Cần xem lại" — 60% XP)</span>
         </label>
 
-        <div class="form-group" style="margin-top: 16px;">
-          <label for="proofNoteInput">Ghi chú bổ sung</label>
-          <input type="text" id="proofNoteInput" placeholder="Ví dụ: Đã hoàn thành đầy đủ 15 bài chương 2" />
-        </div>
+        <details id="proofPhotoDetails" class="advanced-details" style="margin-top: 12px;">
+          <summary>3. Đính kèm ảnh bằng chứng (tùy chọn • +15 XP & nhãn Xác minh ảnh)</summary>
+          <div style="margin-top: 10px;">
+            <label class="upload-dropzone" for="proofFileInput">
+              <input type="file" id="proofFileInput" accept="image/*" hidden />
+              <div id="uploadPlaceholder" class="upload-placeholder">
+                <div class="upload-icon-circle">
+                  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" x2="12" y1="3" y2="15"/></svg>
+                </div>
+                <strong>Chọn ảnh nếu muốn xác minh thêm</strong>
+                <span>JPG, PNG, WEBP — tối đa 5MB</span>
+              </div>
+              <img id="proofPreviewImg" class="proof-preview hidden" alt="Xem trước ảnh bằng chứng" />
+            </label>
+          </div>
+        </details>
 
         <div id="proofError" class="form-alert hidden"></div>
         <div class="modal-actions">
           <button type="button" id="cancelProofBtn" class="btn btn-outline">Hủy</button>
-          <button type="submit" id="submitProofBtn" class="btn btn-primary">Xác nhận & Nhận XP</button>
+          <button type="submit" id="submitProofBtn" class="btn btn-primary">Lưu & Hoàn thành</button>
         </div>
       </form>
     </div>
@@ -724,44 +934,61 @@
     </div>
   </div>
 
-  <!-- ================= MODAL ĐỔI ẢNH ĐẠI DIỆN (AVATAR) ================= -->
-  <div id="avatarModal" class="modal-overlay hidden">
+  <!-- ================= MODAL ĐỔI TÊN MÔN HỌC ================= -->
+  <div id="editSubjectModal" class="modal-overlay hidden">
     <div class="modal-card">
       <div class="modal-header">
         <div>
-          <h3>Ảnh đại diện cá nhân</h3>
-          <p class="modal-subtitle">Tự động căn giữa tỷ lệ 1:1 hoặc khôi phục ảnh mặc định.</p>
+          <h3>Đổi tên môn học</h3>
+          <p id="editSubjectOldLabel" class="modal-subtitle"></p>
         </div>
-        <button type="button" id="closeAvatarModal" class="modal-close" aria-label="Đóng">&times;</button>
+        <button type="button" id="closeEditSubjectModal" class="modal-close" aria-label="Đóng">&times;</button>
       </div>
-
-      <form id="avatarUploadForm">
-        <div class="avatar-modal-stage">
-          <div class="avatar-preview-ring">
-            <img id="avatarPreviewImg" class="avatar-preview-large" alt="Xem trước ảnh đại diện" />
-          </div>
-          <span id="avatarStatusBadge" class="avatar-status-chip">Đang dùng ảnh mặc định</span>
+      <form id="editSubjectForm">
+        <div class="form-group">
+          <label for="editSubjectNewInput">Tên môn học mới</label>
+          <input type="text" id="editSubjectNewInput" required />
         </div>
+        <div class="modal-actions">
+          <button type="button" id="cancelEditSubjectBtn" class="btn btn-outline">Hủy</button>
+          <button type="submit" class="btn btn-primary">Lưu tên mới</button>
+        </div>
+      </form>
+    </div>
+  </div>
 
-        <label class="upload-dropzone compact-dropzone" for="avatarFileInput">
-          <input type="file" id="avatarFileInput" accept="image/jpeg,image/png,image/webp" hidden />
-          <div class="upload-placeholder">
-            <div class="upload-icon-circle">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></svg>
-            </div>
-            <strong>Chọn ảnh từ thiết bị</strong>
-            <span>Hỗ trợ JPG, PNG, WEBP — tối đa 5MB</span>
+  <!-- ================= MODAL SỬA NHIỆM VỤ ================= -->
+  <div id="editTaskModal" class="modal-overlay hidden">
+    <div class="modal-card">
+      <div class="modal-header">
+        <div>
+          <h3>Sửa nhiệm vụ</h3>
+          <p class="modal-subtitle">Cập nhật thông tin môn học, nội dung hoặc hạn chót.</p>
+        </div>
+        <button type="button" id="closeEditTaskModal" class="modal-close" aria-label="Đóng">&times;</button>
+      </div>
+      <form id="editTaskForm">
+        <div class="form-group">
+          <label for="editTaskSubjectInput">Môn học</label>
+          <input type="text" id="editTaskSubjectInput" required />
+        </div>
+        <div class="form-group" style="margin-top: 12px;">
+          <label for="editTaskTitleInput">Nội dung nhiệm vụ</label>
+          <input type="text" id="editTaskTitleInput" required />
+        </div>
+        <div class="form-grid" style="margin-top: 12px; gap: 12px;">
+          <div class="form-group">
+            <label for="editTaskDeadlineInput">Hạn chót</label>
+            <input type="date" id="editTaskDeadlineInput" required />
           </div>
-        </label>
-
-        <div id="avatarError" class="form-alert hidden" style="margin-top: 12px;"></div>
-
-        <div class="avatar-modal-footer">
-          <button type="button" id="resetAvatarBtn" class="btn btn-outline btn-sm">Khôi phục ảnh mặc định</button>
-          <div class="modal-actions" style="margin-top: 0;">
-            <button type="button" id="cancelAvatarBtn" class="btn btn-outline btn-sm">Đóng</button>
-            <button type="submit" id="saveAvatarBtn" class="btn btn-primary btn-sm" disabled>Lưu ảnh đại diện</button>
+          <div class="form-group">
+            <label for="editTaskXpInput">Điểm thưởng (XP)</label>
+            <input type="number" id="editTaskXpInput" min="5" max="200" required />
           </div>
+        </div>
+        <div class="modal-actions">
+          <button type="button" id="cancelEditTaskBtn" class="btn btn-outline">Hủy</button>
+          <button type="submit" class="btn btn-primary">Cập nhật</button>
         </div>
       </form>
     </div>
