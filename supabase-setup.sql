@@ -9,6 +9,7 @@ create table if not exists public.profiles (
   id uuid primary key references auth.users(id) on delete cascade,
   fullname text not null,
   username text not null,
+  avatar_url text,
   streak integer not null default 0,
   xp integer not null default 0,
   completed_days_21 integer[] not null default '{}',
@@ -19,8 +20,9 @@ create table if not exists public.profiles (
   updated_at timestamptz not null default now()
 );
 
--- Cập nhật an toàn cho bảng profiles đã tạo trước đó (nếu chưa có cột last_checkin_date)
+-- Cập nhật an toàn cho bảng profiles đã tạo trước đó (thêm last_checkin_date và avatar_url)
 alter table public.profiles add column if not exists last_checkin_date date;
+alter table public.profiles add column if not exists avatar_url text;
 
 -- 2. Bảng nhiệm vụ & môn học (có lưu link ảnh bằng chứng proof_url)
 create table if not exists public.tasks (

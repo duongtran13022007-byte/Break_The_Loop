@@ -55,12 +55,28 @@ const RATING_LABELS = {
   5: 'Rất hài lòng — 5/5'
 };
 
-const FEATURE_LABELS = {
-  proof: 'Xác thực ảnh bằng chứng',
-  streak: 'Chuỗi kỷ luật 21 ngày',
-  match: 'Ghép cặp học tập',
-  leaderboard: 'Bảng xếp hạng thi đua'
-};
+const DEFAULT_AVATAR_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <defs>
+    <linearGradient id="bgGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#EEF2FF"/>
+      <stop offset="100%" stop-color="#DCE4FF"/>
+    </linearGradient>
+  </defs>
+  <rect width="128" height="128" fill="url(#bgGrad)"/>
+  <circle cx="64" cy="48" r="22" fill="#4F46E5"/>
+  <path d="M24 114c4-22 20-34 40-34s36 12 40 34" fill="#4F46E5"/>
+</svg>`;
+
+const DEFAULT_AVATAR_URL = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(DEFAULT_AVATAR_SVG)}`;
+window.DEFAULT_AVATAR_URL = DEFAULT_AVATAR_URL;
+
+function getAvatarUrl(profileOrUrl) {
+  const raw = typeof profileOrUrl === 'string'
+    ? profileOrUrl
+    : (profileOrUrl && typeof profileOrUrl.avatar_url === 'string' ? profileOrUrl.avatar_url : '');
+  const trimmed = raw.trim();
+  return trimmed ? trimmed : DEFAULT_AVATAR_URL;
+}
 
 let appState = {
   mode: hasRemoteBackend ? 'remote' : 'local',
@@ -68,7 +84,8 @@ let appState = {
   profile: null,
   tasks: [],
   allProfiles: [],
-  pendingProofTaskId: null
+  pendingProofTaskId: null,
+  pendingAvatar: null
 };
 
 // ================= TIỆN ÍCH CHUNG =================
@@ -305,6 +322,9 @@ async function syncProfileStats() {
     if (Object.prototype.hasOwnProperty.call(appState.profile, 'last_checkin_date')) {
       updatePayload.last_checkin_date = appState.profile.last_checkin_date || null;
     }
+    if (Object.prototype.hasOwnProperty.call(appState.profile, 'avatar_url')) {
+      updatePayload.avatar_url = appState.profile.avatar_url || null;
+    }
     const { error } = await backend
       .from('profiles')
       .update(updatePayload)
@@ -345,6 +365,7 @@ async function loadRemoteUserData(user) {
       id: user.id,
       fullname,
       username,
+      avatar_url: null,
       streak: 0,
       xp: 50,
       completed_days_21: [],
@@ -536,7 +557,8 @@ document.getElementById('registerForm').addEventListener('submit', async e => {
         id: email,
         fullname,
         username: email.split('@')[0],
-          streak: 0,
+        avatar_url: null,
+        streak: 0,
         xp: 50,
         completed_days_21: [],
         last_checkin_date: null,
@@ -570,7 +592,8 @@ document.getElementById('demoLoginBtn').addEventListener('click', () => {
         id: demoEmail,
         fullname: 'Nguyễn Minh Anh',
         username: 'minhanh2026',
-          streak: 5,
+        avatar_url: null,
+        streak: 5,
         xp: 420,
         completed_days_21: [1, 2, 3, 4, 5],
         last_checkin_date: yesterday,
@@ -606,17 +629,6 @@ document.getElementById('logoutBtn').addEventListener('click', async () => {
     await backend.auth.signOut();
   }
   localStorage.removeItem(STORAGE_LOCAL_USER);
-  if (window.__chatChannel && backend) {
-    try { backend.removeChannel(window.__chatChannel); } catch {}
-    window.__chatChannel = null;
-  }
-  if (typeof timerInterval !== 'undefined' && timerInterval) {
-    clearInterval(timerInterval);
-    timerInterval = null;
-  }
-  activeChatPeer = null;
-  chatMessages = [];
-  schedulesList = [];
   appState.userId = null;
   appState.profile = null;
   appState.tasks = [];
@@ -670,10 +682,21 @@ function renderAll() {
   const challengePct = Math.min(100, Math.round((daysDoneCount / 21) * 100));
   const tierName = profile.streak >= 14 ? 'Bạch Kim 21N' : profile.streak >= 5 ? 'Bền bỉ' : 'Khởi động';
 
+  const avatarSrc = getAvatarUrl(profile);
   document.getElementById('userDisplayName').textContent = profile.fullname;
   document.getElementById('rightUserName').textContent = profile.fullname;
   document.getElementById('rightUserHandle').textContent = `@${profile.username}`;
-  document.getElementById('rightAvatarLetter').textContent = profile.fullname.charAt(0).toUpperCase();
+
+  const rightAvatarImg = document.getElementById('rightAvatarImg');
+  if (rightAvatarImg) {
+    rightAvatarImg.onerror = () => { rightAvatarImg.onerror = null; rightAvatarImg.src = DEFAULT_AVATAR_URL; };
+    rightAvatarImg.src = avatarSrc;
+  }
+  const mobileAvatarImg = document.getElementById('mobileAvatarImg');
+  if (mobileAvatarImg) {
+    mobileAvatarImg.onerror = () => { mobileAvatarImg.onerror = null; mobileAvatarImg.src = DEFAULT_AVATAR_URL; };
+    mobileAvatarImg.src = avatarSrc;
+  }
 
   document.getElementById('heroChallengePct').textContent = `${challengePct}%`;
   document.getElementById('heroChallengeBar').style.width = `${challengePct}%`;
@@ -706,133 +729,114 @@ function renderAll() {
   lateEl.parentElement.classList.toggle('has-late', m.maxLate > 0);
 
   renderTasks(tasks);
-  renderSubjectManager();
   render21Days(profile);
-  renderWeeklyStreakTracker(profile);
   renderLeaderboard(profile);
   renderStudyMatches(profile, m);
   renderWeeklySummary(tasks);
-  renderCalendarAndSchedules();
-  renderChatFriendList();
-  renderRecentFeedbacks();
 }
 
 function renderTasks(tasks) {
-  renderQuickTickBoard();
   const dashToday = document.getElementById('dashboardTodayTasks');
   const dashDeadlines = document.getElementById('dashboardDeadlines');
   const fullList = document.getElementById('fullTaskList');
-  const qualityBox = document.getElementById('weeklyQualitySummary');
 
   dashToday.innerHTML = '';
   dashDeadlines.innerHTML = '';
   fullList.innerHTML = '';
 
   if (tasks.length === 0) {
-    const empty = '<div class="empty-state">Chưa có nhiệm vụ nào. Bấm 1 mục gợi ý phía trên để bắt đầu.</div>';
+    const empty = '<div class="empty-state">Chưa có nhiệm vụ nào. Hãy thêm môn học đầu tiên để bắt đầu theo dõi tiến độ.</div>';
     dashToday.innerHTML = empty;
     dashDeadlines.innerHTML = empty;
     fullList.innerHTML = empty;
-    if (qualityBox) qualityBox.innerHTML = '';
     return;
   }
 
-  const checkSvg = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>';
-  const openTasks = tasks.filter(t => t.status !== 'done');
-  const easiestOpen = openTasks.slice().sort((a, b) => {
-    const da = a.deadline || '9999-12-31';
-    const db = b.deadline || '9999-12-31';
-    if (da !== db) return da.localeCompare(db);
-    return (Number(a.xp) || 0) - (Number(b.xp) || 0);
-  })[0];
-
-  const isCalmFocus = calmMode === 'one' && Boolean(easiestOpen);
-  const visibleTasks = isCalmFocus ? [easiestOpen] : tasks;
-
-  if (isCalmFocus && openTasks.length > 1) {
-    const noteHtml = `<div class="calm-hint-banner">Đang thu gọn — chỉ hiện 1 việc nhẹ nhất (còn ${openTasks.length - 1} việc khác đang chờ).</div>`;
-    dashToday.insertAdjacentHTML('beforeend', noteHtml);
-    fullList.insertAdjacentHTML('beforeend', noteHtml);
-  }
-
-  visibleTasks.forEach((task, idx) => {
+  tasks.forEach((task, idx) => {
+    const accent = `accent-${idx % 4}`;
     const safeSubj = escapeHtml(task.subject);
     const safeTitle = escapeHtml(task.title);
     const safeDate = escapeHtml(task.deadline);
-    const q = parseQualityFromNote(task);
-    const isDone = task.status === 'done';
-    const isLegacyMissed = task.status === 'missed';
 
-    const qualityBadge = isDone && q.label
-      ? `<span class="quality-pill ${q.badgeClass}">${escapeHtml(q.label)}</span>`
-      : isLegacyMissed
-      ? '<span class="quality-pill review">Chờ làm lại</span>'
-      : '';
+    const pillClass = task.status === 'done' ? 'done' : task.status === 'missed' ? 'missed' : 'pending';
+    const pillText =
+      task.status === 'done'
+        ? 'Hoàn thành'
+        : task.status === 'missed'
+        ? 'Trễ hạn'
+        : `+${task.xp} XP`;
+
     const viewBtn = task.proof_url
       ? `<button type="button" class="btn-chip view-proof" onclick="openImageViewer(${task.id})">Xem ảnh</button>`
       : '';
-    const tickAction = isDone
-      ? `onclick="undoTickTask(${task.id})" title="Bấm để bỏ tick" aria-label="Bỏ đánh dấu hoàn thành"`
-      : `onclick="openProofModal(${task.id})" title="Đánh dấu hoàn thành" aria-label="Đánh dấu hoàn thành"`;
 
-    const buildTickCard = showFullActions => {
-      const card = document.createElement('div');
-      card.className = `task-card tick-card accent-${idx % 4}${isDone ? ' is-done' : ''}`;
-      card.innerHTML = `
-        <button type="button" class="tick-btn${isDone ? ' checked' : ''}" ${tickAction}>
-          ${isDone ? checkSvg : ''}
-        </button>
-        <div class="task-meta" style="flex:1;">
-          <div class="task-subject-row">
-            <span class="subject-tag">${safeSubj}</span>
-            <span class="xp-tag">${showFullActions ? `Hạn: ${safeDate} • ` : ''}+${task.xp} XP</span>
-            ${qualityBadge}
-          </div>
-          <h4>${safeTitle}</h4>
-          ${q.cleanNote ? `<p>Kết quả: ${escapeHtml(q.cleanNote)}</p>` : ''}
-        </div>
-        <div class="task-actions">
-          ${!isDone ? `<button type="button" class="btn-chip" onclick="deferTaskToTomorrow(${task.id})">Dời sang mai</button>` : viewBtn}
-          ${showFullActions ? `<button type="button" class="btn-chip" onclick="openEditTaskModal(${task.id})" title="Sửa nhiệm vụ">Sửa</button>
-          <button type="button" class="btn-chip delete" title="Xóa nhiệm vụ" onclick="deleteTask(${task.id})" aria-label="Xóa nhiệm vụ">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
-          </button>` : ''}
-        </div>
-      `;
-      return card;
-    };
-
+    // Dashboard Today (tối đa 5 mục gần nhất)
     if (idx < 5) {
-      dashToday.appendChild(buildTickCard(false));
-      const dCard = document.createElement('div');
-      dCard.className = `task-card accent-${(idx + 1) % 4}`;
-      dCard.innerHTML = `
+      const c1 = document.createElement('div');
+      c1.className = `task-card ${accent}`;
+      c1.innerHTML = `
         <div class="task-meta">
           <div class="task-subject-row">
             <span class="subject-tag">${safeSubj}</span>
-            ${qualityBadge}
+            <span class="xp-tag">+${task.xp} XP</span>
           </div>
           <h4>${safeTitle}</h4>
-          <p>Hạn dự kiến: ${safeDate}</p>
+        </div>
+        <div class="task-actions">
+          ${
+            task.status === 'pending'
+              ? `<button type="button" class="btn-chip verify" onclick="openProofModal(${task.id})">Nộp bằng chứng</button>
+                 <button type="button" class="btn-chip miss" onclick="missTask(${task.id})">Trễ</button>`
+              : `${viewBtn}<span class="state-pill ${pillClass}">${pillText}</span>`
+          }
         </div>
       `;
-      dashDeadlines.appendChild(dCard);
+      dashToday.appendChild(c1);
+
+      const c2 = document.createElement('div');
+      c2.className = `task-card accent-${(idx + 1) % 4}`;
+      c2.innerHTML = `
+        <div class="task-meta">
+          <div class="task-subject-row">
+            <span class="subject-tag">${safeSubj}</span>
+          </div>
+          <h4>${safeTitle}</h4>
+          <p>Hạn chót: ${safeDate}</p>
+        </div>
+        <div class="task-actions">
+          ${viewBtn}
+          <span class="state-pill ${pillClass}">${pillText}</span>
+        </div>
+      `;
+      dashDeadlines.appendChild(c2);
     }
 
-    fullList.appendChild(buildTickCard(true));
-  });
-
-  if (qualityBox) {
-    const doneTasks = tasks.filter(t => t.status === 'done');
-    const verifiedCount = doneTasks.filter(t => Boolean(t.proof_url)).length;
-    const goodDeepCount = doneTasks.filter(t => !t.proof_url && ['good', 'deep'].includes(parseQualityFromNote(t).key)).length;
-    const partialReviewCount = doneTasks.filter(t => !t.proof_url && ['partial', 'review'].includes(parseQualityFromNote(t).key)).length;
-    qualityBox.innerHTML = `
-      <div class="quality-stat-box"><strong>${verifiedCount}</strong><span>Có ảnh xác minh</span></div>
-      <div class="quality-stat-box"><strong>${goodDeepCount}</strong><span>Hoàn thành tốt / Làm sâu</span></div>
-      <div class="quality-stat-box"><strong>${partialReviewCount}</strong><span>Một phần / Cần xem lại</span></div>
+    // Full Task List
+    const cFull = document.createElement('div');
+    cFull.className = `task-card ${accent}`;
+    cFull.innerHTML = `
+      <div class="task-meta">
+        <div class="task-subject-row">
+          <span class="subject-tag">${safeSubj}</span>
+          <span class="xp-tag">Hạn: ${safeDate} • +${task.xp} XP</span>
+        </div>
+        <h4>${safeTitle}</h4>
+        ${task.proof_note ? `<p>Ghi chú: ${escapeHtml(task.proof_note)}</p>` : ''}
+      </div>
+      <div class="task-actions">
+        ${
+          task.status === 'pending'
+            ? `<button type="button" class="btn-chip verify" onclick="openProofModal(${task.id})">Nộp bằng chứng</button>
+               <button type="button" class="btn-chip miss" onclick="missTask(${task.id})">Bỏ lỡ</button>`
+            : `${viewBtn}<span class="state-pill ${pillClass}">${pillText}</span>`
+        }
+        <button type="button" class="btn-chip delete" title="Xóa nhiệm vụ" onclick="deleteTask(${task.id})" aria-label="Xóa nhiệm vụ">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+        </button>
+      </div>
     `;
-  }
+    fullList.appendChild(cFull);
+  });
 }
 
 // ================= NỘP & XEM ẢNH BẰNG CHỨNG =================
@@ -842,13 +846,6 @@ window.openProofModal = function (taskId) {
   appState.pendingProofTaskId = taskId;
   document.getElementById('proofTaskTitle').textContent = `${task.subject} — ${task.title}`;
   document.getElementById('proofUploadForm').reset();
-  document.getElementById('proofQualityInput').value = 'good';
-  document.querySelectorAll('#proofQualityGroup .quality-opt').forEach(b => {
-    b.classList.toggle('active', b.dataset.quality === 'good');
-  });
-  const honestBox = document.getElementById('proofHonestCheck');
-  if (honestBox) honestBox.checked = true;
-  document.getElementById('proofPhotoDetails')?.removeAttribute('open');
   document.getElementById('proofPreviewImg').classList.add('hidden');
   document.getElementById('uploadPlaceholder').classList.remove('hidden');
   showInlineAlert('proofError', '');
@@ -867,7 +864,6 @@ document.getElementById('proofFileInput').addEventListener('change', e => {
   const file = e.target.files[0];
   if (!file) return;
   if (file.size > 5 * 1024 * 1024) {
-    e.target.value = '';
     showInlineAlert('proofError', 'Dung lượng ảnh vượt quá 5MB. Vui lòng chọn ảnh nhẹ hơn.');
     return;
   }
@@ -908,89 +904,67 @@ document.getElementById('proofUploadForm').addEventListener('submit', async e =>
   const taskId = appState.pendingProofTaskId;
   const task = appState.tasks.find(t => t.id === taskId);
   const file = document.getElementById('proofFileInput').files[0];
-  const rawNote = document.getElementById('proofNoteInput').value.trim();
-  const quality = document.getElementById('proofQualityInput').value || 'good';
-  const honest = document.getElementById('proofHonestCheck')?.checked ?? true;
+  const note = document.getElementById('proofNoteInput').value.trim();
   const submitBtn = document.getElementById('submitProofBtn');
 
-  if (!task || !rawNote) {
-    showInlineAlert('proofError', 'Hãy ghi ngắn 1 câu kết quả cụ thể bạn vừa làm được nhé.');
+  if (!task || !file) {
+    showInlineAlert('proofError', 'Vui lòng chọn ảnh bằng chứng trước khi xác nhận.');
     return;
   }
 
   submitBtn.disabled = true;
-  submitBtn.textContent = 'Đang lưu...';
+  submitBtn.textContent = 'Đang tải lên...';
   showInlineAlert('proofError', '');
 
   try {
-    let qualityTag = '[Hoàn thành tốt]';
-    let earnedXp = Number(task.xp) || 0;
-
-    if (!honest) {
-      qualityTag = '[Cần xem lại]';
-      earnedXp = Math.round(earnedXp * 0.6);
-    } else if (quality === 'partial') {
-      qualityTag = '[Đạt một phần]';
-      earnedXp = Math.round(earnedXp * 0.6);
-    } else if (quality === 'deep') {
-      qualityTag = '[Làm sâu]';
-      earnedXp += 10;
-    }
-
-    const fullNote = `${qualityTag} ${rawNote}`;
-    let proofUrl = null;
-
-    if (file) {
-      earnedXp += 15;
-      if (appState.mode === 'remote') {
-        const ext = (file.name.split('.').pop() || 'jpg').toLowerCase();
-        const filePath = `${appState.userId}/task_${taskId}_${Date.now()}.${ext}`;
-        const bucket = CFG.STORAGE_BUCKET || 'task-proofs';
-        const { error: uploadErr } = await backend.storage
-          .from(bucket)
-          .upload(filePath, file, { upsert: true });
-        if (uploadErr) throw uploadErr;
-        const { data: pub } = backend.storage.from(bucket).getPublicUrl(filePath);
-        proofUrl = pub.publicUrl;
-      } else {
-        proofUrl = await compressImageToDataURL(file);
-      }
-    }
+    let proofUrl = '';
 
     if (appState.mode === 'remote') {
+      const ext = (file.name.split('.').pop() || 'jpg').toLowerCase();
+      const filePath = `${appState.userId}/task_${taskId}_${Date.now()}.${ext}`;
+      const bucket = CFG.STORAGE_BUCKET || 'task-proofs';
+
+      const { error: uploadErr } = await backend.storage
+        .from(bucket)
+        .upload(filePath, file, { upsert: true });
+      if (uploadErr) throw uploadErr;
+
+      const { data: pub } = backend.storage.from(bucket).getPublicUrl(filePath);
+      proofUrl = pub.publicUrl;
+
       const { error: updErr } = await backend
         .from('tasks')
-        .update({ status: 'done', proof_url: proofUrl, proof_note: fullNote })
+        .update({ status: 'done', proof_url: proofUrl, proof_note: note })
         .eq('id', taskId)
         .eq('user_id', appState.userId);
       if (updErr) throw updErr;
+    } else {
+      proofUrl = await compressImageToDataURL(file);
     }
 
     task.status = 'done';
     task.proof_url = proofUrl;
-    task.proof_note = fullNote;
-    appState.profile.xp = (appState.profile.xp || 0) + earnedXp;
+    task.proof_note = note;
+    appState.profile.xp += task.xp;
 
     await syncProfileStats();
     closeProofModal();
-    await runAutoEndOfDayCheck();
     renderAll();
-    showToast(`Đã tick hoàn thành (+${earnedXp} XP)${file ? ' kèm xác minh ảnh!' : '.'}`, 'success');
+    showToast(`Đã lưu bằng chứng hoàn thành và cộng +${task.xp} XP.`, 'success');
   } catch (err) {
-    showInlineAlert('proofError', 'Chưa thể lưu lúc này. Vui lòng thử lại.');
+    showInlineAlert('proofError', 'Không thể tải ảnh lên lúc này. Vui lòng thử lại.');
   } finally {
     submitBtn.disabled = false;
-    submitBtn.textContent = 'Lưu & Hoàn thành';
+    submitBtn.textContent = 'Xác nhận & Nhận XP';
   }
 });
 
 window.openImageViewer = function (taskId) {
   const task = appState.tasks.find(t => t.id === taskId);
   if (!task || !task.proof_url) return;
-  const q = parseQualityFromNote(task);
   document.getElementById('viewerTitle').textContent = `Bằng chứng — ${task.subject}`;
   document.getElementById('viewerImg').src = task.proof_url;
-  document.getElementById('viewerNote').textContent = q.cleanNote ? `${q.label}: ${q.cleanNote}` : task.title;
+  document.getElementById('viewerNote').textContent = task.proof_note || task.title;
   document.getElementById('imageViewerModal').classList.remove('hidden');
 };
 
@@ -998,6 +972,164 @@ document.getElementById('closeViewerModal').addEventListener('click', () => {
   document.getElementById('imageViewerModal').classList.add('hidden');
 });
 
+// ================= ẢNH ĐẠI DIỆN (AVATAR) & ẢNH MẶC ĐỊNH =================
+function cropAvatarToSquare(file, size = 256) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = ev => {
+      const img = new Image();
+      img.onload = () => {
+        const side = Math.min(img.width, img.height);
+        const sx = Math.floor((img.width - side) / 2);
+        const sy = Math.floor((img.height - side) / 2);
+        const canvas = document.createElement('canvas');
+        canvas.width = size;
+        canvas.height = size;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(img, sx, sy, side, side, 0, 0, size, size);
+        const dataUrl = canvas.toDataURL('image/jpeg', 0.86);
+        canvas.toBlob(
+          blob => {
+            if (!blob) {
+              reject(new Error('Không thể xử lý ảnh đại diện.'));
+              return;
+            }
+            resolve({ dataUrl, blob });
+          },
+          'image/jpeg',
+          0.86
+        );
+      };
+      img.onerror = () => reject(new Error('Tệp ảnh không hợp lệ.'));
+      img.src = ev.target.result;
+    };
+    reader.onerror = () => reject(new Error('Không thể đọc tệp ảnh.'));
+    reader.readAsDataURL(file);
+  });
+}
+
+function openAvatarModal() {
+  if (!appState.profile) return;
+  appState.pendingAvatar = null;
+  document.getElementById('avatarUploadForm').reset();
+  showInlineAlert('avatarError', '');
+
+  const hasCustom = Boolean(appState.profile.avatar_url && appState.profile.avatar_url.trim());
+  const previewImg = document.getElementById('avatarPreviewImg');
+  previewImg.onerror = () => { previewImg.onerror = null; previewImg.src = DEFAULT_AVATAR_URL; };
+  previewImg.src = getAvatarUrl(appState.profile);
+
+  const statusBadge = document.getElementById('avatarStatusBadge');
+  statusBadge.textContent = hasCustom ? 'Đang dùng ảnh cá nhân' : 'Đang dùng ảnh mặc định';
+  statusBadge.classList.toggle('custom', hasCustom);
+
+  document.getElementById('saveAvatarBtn').disabled = true;
+  document.getElementById('resetAvatarBtn').disabled = !hasCustom;
+  document.getElementById('avatarModal').classList.remove('hidden');
+}
+
+function closeAvatarModal() {
+  appState.pendingAvatar = null;
+  document.getElementById('avatarModal').classList.add('hidden');
+}
+
+document.getElementById('rightAvatarBtn').addEventListener('click', openAvatarModal);
+document.getElementById('mobileAvatarBtn').addEventListener('click', openAvatarModal);
+document.getElementById('closeAvatarModal').addEventListener('click', closeAvatarModal);
+document.getElementById('cancelAvatarBtn').addEventListener('click', closeAvatarModal);
+
+document.getElementById('avatarFileInput').addEventListener('change', async e => {
+  const file = e.target.files[0];
+  if (!file) return;
+  if (file.size > 5 * 1024 * 1024) {
+    showInlineAlert('avatarError', 'Dung lượng ảnh vượt quá 5MB. Vui lòng chọn ảnh nhẹ hơn.');
+    return;
+  }
+  showInlineAlert('avatarError', '');
+  try {
+    const cropped = await cropAvatarToSquare(file, 256);
+    appState.pendingAvatar = cropped;
+    document.getElementById('avatarPreviewImg').src = cropped.dataUrl;
+    const statusBadge = document.getElementById('avatarStatusBadge');
+    statusBadge.textContent = 'Ảnh mới (chưa lưu)';
+    statusBadge.classList.add('custom');
+    document.getElementById('saveAvatarBtn').disabled = false;
+  } catch (err) {
+    showInlineAlert('avatarError', err.message || 'Không thể xử lý ảnh. Vui lòng chọn ảnh khác.');
+  }
+});
+
+document.getElementById('avatarUploadForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  if (!appState.profile || !appState.pendingAvatar) return;
+
+  const saveBtn = document.getElementById('saveAvatarBtn');
+  saveBtn.disabled = true;
+  saveBtn.textContent = 'Đang lưu...';
+  showInlineAlert('avatarError', '');
+
+  try {
+    let finalAvatarUrl = appState.pendingAvatar.dataUrl;
+
+    if (appState.mode === 'remote') {
+      const bucket = CFG.STORAGE_BUCKET || 'task-proofs';
+      const filePath = `${appState.userId}/avatar_${Date.now()}.jpg`;
+      const { error: uploadErr } = await backend.storage
+        .from(bucket)
+        .upload(filePath, appState.pendingAvatar.blob, {
+          contentType: 'image/jpeg',
+          upsert: true
+        });
+      if (uploadErr) throw uploadErr;
+
+      const { data: pub } = backend.storage.from(bucket).getPublicUrl(filePath);
+      finalAvatarUrl = pub.publicUrl;
+
+      const { error: updErr } = await backend
+        .from('profiles')
+        .update({ avatar_url: finalAvatarUrl, updated_at: new Date().toISOString() })
+        .eq('id', appState.userId);
+      if (updErr) throw updErr;
+    }
+
+    appState.profile.avatar_url = finalAvatarUrl;
+    await syncProfileStats();
+    closeAvatarModal();
+    renderAll();
+    showToast('Đã cập nhật ảnh đại diện thành công.', 'success');
+  } catch (err) {
+    showInlineAlert('avatarError', 'Không thể lưu ảnh đại diện. Hãy đảm bảo đã chạy file supabase-setup.sql mới nhất.');
+  } finally {
+    saveBtn.disabled = false;
+    saveBtn.textContent = 'Lưu ảnh đại diện';
+  }
+});
+
+document.getElementById('resetAvatarBtn').addEventListener('click', async () => {
+  if (!appState.profile) return;
+  const resetBtn = document.getElementById('resetAvatarBtn');
+  resetBtn.disabled = true;
+  showInlineAlert('avatarError', '');
+
+  try {
+    if (appState.mode === 'remote') {
+      const { error } = await backend
+        .from('profiles')
+        .update({ avatar_url: null, updated_at: new Date().toISOString() })
+        .eq('id', appState.userId);
+      if (error) throw error;
+    }
+
+    appState.profile.avatar_url = null;
+    await syncProfileStats();
+    closeAvatarModal();
+    renderAll();
+    showToast('Đã khôi phục về ảnh đại diện mặc định.');
+  } catch (err) {
+    resetBtn.disabled = false;
+    showInlineAlert('avatarError', 'Không thể khôi phục ảnh mặc định lúc này. Vui lòng thử lại.');
+  }
+});
 
 // ================= BỎ LỠ & XÓA NHIỆM VỤ =================
 window.missTask = async function (taskId) {
@@ -1158,7 +1290,18 @@ async function performDailyCheckIn(bonusXp = 15, sourceLabel = 'grid') {
   }
 }
 
-// Đã chuyển sang kiểm tra cuối ngày tự động (runAutoEndOfDayCheck)
+document.getElementById('simulateDayBtn').addEventListener('click', async () => {
+  const hasPending = appState.tasks.some(t => t.status === 'pending');
+  if (hasPending) {
+    appState.profile.xp = Math.max(0, appState.profile.xp - 30);
+    appState.profile.streak = 0;
+    await syncProfileStats();
+    renderAll();
+    showToast('Còn nhiệm vụ chưa nộp bằng chứng: trừ 30 XP và đặt lại chuỗi.', 'error');
+    return;
+  }
+  await performDailyCheckIn(25, 'endday');
+});
 
 function updateCheckinStatusBanner(state) {
   const titleEl = document.getElementById('checkinStatusTitle');
@@ -1293,22 +1436,16 @@ function render21Days(profile) {
 
 function startMidnightWatcher() {
   if (window.__midnightWatcherId) return;
-  window.__midnightWatcherId = setInterval(async () => {
+  window.__midnightWatcherId = setInterval(() => {
     const nowStr = getLocalDateStr();
-    const remainStr = getCountdownToMidnight();
-    const schedCdEl = document.getElementById('scheduleMidnightCountdown');
-    if (schedCdEl) schedCdEl.textContent = remainStr;
-
     if (nowStr !== lastRenderedDateStr) {
       lastRenderedDateStr = nowStr;
-      selectedCalDate = nowStr;
       if (appState.profile) {
         const today = new Date();
         document.getElementById('deadlineInput').value = nowStr;
         document.getElementById('currentDateLabel').textContent = today.toLocaleDateString('vi-VN');
         document.getElementById('heroDateLine').textContent =
           `Kế hoạch học tập • ${today.toLocaleDateString('vi-VN', { weekday: 'long', day: '2-digit', month: '2-digit', year: 'numeric' })}`;
-        await runAutoEndOfDayCheck();
         renderAll();
       }
       return;
@@ -1316,85 +1453,9 @@ function startMidnightWatcher() {
     const countdownEl = document.getElementById('nextDayCountdown');
     const countdownBox = document.getElementById('checkinCountdownBox');
     if (countdownEl && countdownBox && !countdownBox.classList.contains('hidden')) {
-      countdownEl.textContent = remainStr;
+      countdownEl.textContent = getCountdownToMidnight();
     }
   }, 1000);
-}
-
-function renderWeeklyStreakTracker(profile) {
-  const stripEl = document.getElementById('weeklyStreakStrip');
-  const countEl = document.getElementById('rightStreakCount');
-  const pillEl = document.getElementById('rightStreakPill');
-  const captionEl = document.getElementById('streakTrackerCaption');
-  if (!stripEl || !countEl || !captionEl) return;
-
-  const streak = Math.max(0, Number(profile?.streak) || 0);
-  const state = getCheckinState(profile);
-  const { checkedInToday, meta } = state;
-
-  countEl.textContent = `${streak} ngày`;
-  if (pillEl) pillEl.classList.toggle('active', streak > 0);
-
-  // Tập hợp các ngày thực tế thuộc chuỗi hiện tại + lịch sử điểm danh
-  const activeDates = new Set(
-    Object.values(meta?.dayDates || {}).filter(v => typeof v === 'string' && v.length === 10)
-  );
-  if (streak > 0) {
-    const anchorOffset = checkedInToday ? 0 : -1;
-    for (let k = 0; k < streak; k++) {
-      activeDates.add(getOffsetDateStr(anchorOffset - k));
-    }
-  }
-
-  const now = new Date();
-  const todayIdx = (now.getDay() + 6) % 7; // 0 = T2 ... 6 = CN
-  const dayLabels = ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'];
-  const checkSvg = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>`;
-
-  stripEl.innerHTML = '';
-  for (let i = 0; i < 7; i++) {
-    const offset = i - todayIdx;
-    const dateStr = getOffsetDateStr(offset);
-    const isToday = i === todayIdx;
-    const isFuture = i > todayIdx;
-    const isDone = activeDates.has(dateStr);
-
-    let dotClass = 'streak-day-dot';
-    let innerHtml = '';
-    let titleText = `${dayLabels[i]} (${formatShortDate(dateStr)})`;
-
-    if (isDone) {
-      dotClass += isToday ? ' done is-today' : ' done';
-      innerHtml = checkSvg;
-      titleText += ' — Đã duy trì chuỗi';
-    } else if (isToday) {
-      dotClass += ' today-pending';
-      innerHtml = '•';
-      titleText += ' — Hôm nay (chưa điểm danh)';
-    } else if (isFuture) {
-      dotClass += ' upcoming';
-      titleText += ' — Sắp tới';
-    } else {
-      titleText += ' — Chưa hoàn thành';
-    }
-
-    const col = document.createElement('div');
-    col.className = `streak-day-col${isToday ? ' is-today' : ''}`;
-    col.title = titleText;
-    col.innerHTML = `
-      <span class="${dotClass}">${innerHtml}</span>
-      <span class="streak-day-label">${dayLabels[i]}</span>
-    `;
-    stripEl.appendChild(col);
-  }
-
-  if (streak === 0) {
-    captionEl.textContent = 'Chưa có chuỗi ngày liên tiếp. Hoàn thành hôm nay để khởi động chuỗi!';
-  } else if (checkedInToday) {
-    captionEl.textContent = `Đã giữ vững chuỗi ${streak} ngày liên tiếp. Tiếp tục phát huy vào ngày mai!`;
-  } else {
-    captionEl.textContent = `Đang có chuỗi ${streak} ngày — điểm danh hôm nay để nâng lên ${streak + 1} ngày.`;
-  }
 }
 
 // ================= ĐUA TOP & GHÉP CẶP =================
@@ -1416,9 +1477,15 @@ function renderLeaderboard(currentProfile) {
     const rate = row.completion_rate || 0;
     const tr = document.createElement('tr');
     if (isMe) tr.className = 'is-me';
+    const rowAvatar = escapeHtml(getAvatarUrl(row));
     tr.innerHTML = `
       <td><span class="rank-num ${rankClass}">#${rank}</span></td>
-      <td>${escapeHtml(row.fullname)}${isMe ? ' — Bạn' : ''}</td>
+      <td>
+        <div class="table-user-cell">
+          <img class="table-avatar" src="${rowAvatar}" onerror="this.onerror=null;this.src=DEFAULT_AVATAR_URL" alt="" />
+          <span>${escapeHtml(row.fullname)}${isMe ? ' — Bạn' : ''}</span>
+        </div>
+      </td>
       <td>${(row.subjects || []).length} môn</td>
       <td>${row.streak || 0} ngày</td>
       <td>${row.xp || 0} XP</td>
@@ -1443,7 +1510,6 @@ document.getElementById('refreshLeaderboardBtn').addEventListener('click', async
 
 function renderStudyMatches(currentProfile, m) {
   const filter = document.getElementById('matchFilter').value;
-  const searchQuery = (document.getElementById('buddySearchInput')?.value || '').trim().toLowerCase();
   const mySubjects = m.uniqueSubjects;
   const peers = appState.allProfiles.filter(p => p.id !== currentProfile.id);
   const container = document.getElementById('studyMatchGrid');
@@ -1452,18 +1518,14 @@ function renderStudyMatches(currentProfile, m) {
   const filtered = peers.filter(peer => {
     const pSubj = peer.subjects || [];
     const shared = pSubj.filter(s => mySubjects.includes(s));
-    if (filter === 'shared-subject' && shared.length === 0) return false;
-    if (filter === 'same-count' && pSubj.length !== mySubjects.length) return false;
-    if (filter === 'same-late' && !(peer.most_late_subject === m.mostLateSubject && m.mostLateSubject !== 'Chưa có')) return false;
-    if (searchQuery) {
-      const hay = `${peer.fullname || ''} ${peer.username || ''} ${pSubj.join(' ')}`.toLowerCase();
-      if (!hay.includes(searchQuery)) return false;
-    }
+    if (filter === 'shared-subject') return shared.length > 0;
+    if (filter === 'same-count') return pSubj.length === mySubjects.length;
+    if (filter === 'same-late') return peer.most_late_subject === m.mostLateSubject && m.mostLateSubject !== 'Chưa có';
     return true;
   });
 
   if (filtered.length === 0) {
-    container.innerHTML = '<div class="empty-state full-span">Chưa có học viên nào phù hợp với bộ lọc hoặc từ khóa tìm kiếm.</div>';
+    container.innerHTML = '<div class="empty-state full-span">Chưa có học viên nào phù hợp với bộ lọc hiện tại.</div>';
     return;
   }
 
@@ -1473,16 +1535,20 @@ function renderStudyMatches(currentProfile, m) {
     if (index === 0) {
       document.getElementById('smartTipText').innerHTML = `Bạn và <strong>${escapeHtml(peer.fullname)}</strong> ${
         shared.length > 0 ? `đều đang học <strong>${escapeHtml(shared[0])}</strong>` : 'có nhịp độ học tập tương đồng'
-      }. Kết nối để đồng hành giữ nhịp học tập.`;
+      }. Kết nối để cùng nhắc bài và duy trì chuỗi.`;
     }
+    const peerAvatar = escapeHtml(getAvatarUrl(peer));
     const card = document.createElement('div');
     card.className = 'match-card';
     card.innerHTML = `
       <div>
         <div class="match-card-top">
-          <div>
-            <h4>${escapeHtml(peer.fullname)}</h4>
-            <p>@${escapeHtml(peer.username || 'hocvien')} • ${pSubj.length} môn • Cần chú ý: ${escapeHtml(peer.most_late_subject || 'Chưa có')}</p>
+          <div class="match-peer-info">
+            <img class="match-avatar" src="${peerAvatar}" onerror="this.onerror=null;this.src=DEFAULT_AVATAR_URL" alt="" />
+            <div>
+              <h4>${escapeHtml(peer.fullname)}</h4>
+              <p>${pSubj.length} môn học • Môn cần chú ý: ${escapeHtml(peer.most_late_subject || 'Chưa có')}</p>
+            </div>
           </div>
           <span class="match-rate-badge">${peer.completion_rate || 0}%</span>
         </div>
@@ -1499,18 +1565,8 @@ function renderStudyMatches(currentProfile, m) {
           }
         </div>
       </div>
-      <div class="match-actions-row">
-        <button type="button" class="btn btn-outline btn-sm btn-invite">Gửi lời mời</button>
-        <button type="button" class="btn btn-primary btn-sm btn-chat-peer">Nhắn tin</button>
-      </div>
+      <button type="button" class="btn btn-outline btn-sm full-width" onclick="connectBuddy(this, '${escapeHtml(peer.fullname)}')">Gửi lời mời học cùng</button>
     `;
-    card.querySelector('.btn-invite').addEventListener('click', ev => {
-      window.connectBuddy(ev.currentTarget, peer.fullname);
-    });
-    card.querySelector('.btn-chat-peer').addEventListener('click', () => {
-      switchView('messages');
-      openChatWithPeer(peer);
-    });
     container.appendChild(card);
   });
 }
@@ -1533,7 +1589,7 @@ function renderWeeklySummary(tasks) {
     bySubject[t.subject].total += 1;
     if (t.status === 'done') {
       bySubject[t.subject].done += 1;
-      bySubject[t.subject].xpDelta += getEarnedXpForTask(t);
+      bySubject[t.subject].xpDelta += t.xp;
     } else if (t.status === 'missed') {
       bySubject[t.subject].missed += 1;
       bySubject[t.subject].xpDelta -= 30;
@@ -1603,80 +1659,23 @@ document.getElementById('quickFeedbackForm').addEventListener('submit', async e 
   const favorite_feature = document.getElementById('fbFeature').value;
   const comment = document.getElementById('fbComment').value.trim();
   const submitBtn = document.getElementById('feedbackSubmitBtn');
-  const author_name = appState.profile?.fullname || 'Học viên';
-  const author_username = appState.profile?.username || 'hocvien';
 
   if (!comment) return;
   submitBtn.disabled = true;
   submitBtn.textContent = 'Đang gửi...';
 
   try {
-    const newEntry = {
-      id: Date.now(),
-      user_id: appState.userId,
-      rating,
-      favorite_feature,
-      comment,
-      author_name,
-      author_username,
-      created_at: new Date().toISOString()
-    };
-
     if (appState.mode === 'remote') {
-      let { data, error } = await backend
-        .from('feedbacks')
-        .insert({
-          user_id: appState.userId,
-          rating,
-          favorite_feature,
-          comment,
-          author_name,
-          author_username
-        })
-        .select()
-        .maybeSingle();
-
-      // Dự phòng nếu chưa chạy lệnh alter table thêm author_name/author_username
-      if (error && (error.message || '').toLowerCase().includes('column')) {
-        const retry = await backend
-          .from('feedbacks')
-          .insert({ user_id: appState.userId, rating, favorite_feature, comment })
-          .select()
-          .maybeSingle();
-        if (retry.error) throw retry.error;
-        data = retry.data ? { ...retry.data, author_name, author_username } : null;
-      } else if (error) {
-        throw error;
-      }
-
-      recentFeedbacks.unshift(data || newEntry);
-    } else {
-      recentFeedbacks.unshift(newEntry);
-      localStorage.setItem(STORAGE_FEEDBACKS, JSON.stringify(recentFeedbacks.slice(0, 30)));
+      await backend.from('feedbacks').insert({
+        user_id: appState.userId,
+        rating,
+        favorite_feature,
+        comment
+      });
     }
-
-    // Gửi thêm về email qua Formspree nếu có cấu hình trong config.js
-    if (CFG.FORMSPREE_ENDPOINT && CFG.FORMSPREE_ENDPOINT.startsWith('https://')) {
-      try {
-        await fetch(CFG.FORMSPREE_ENDPOINT, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-          body: JSON.stringify({
-            name: `${author_name} (@${author_username})`,
-            rating: `${rating}/5`,
-            feature: FEATURE_LABELS[favorite_feature] || favorite_feature,
-            comment
-          })
-        });
-      } catch (mailErr) {
-        console.warn('Formspree warning:', mailErr);
-      }
-    }
-
-    renderRecentFeedbacks();
     document.getElementById('feedbackSuccessMsg').classList.remove('hidden');
     document.getElementById('fbComment').value = '';
-    showToast('Cảm ơn bạn! Đánh giá đã được ghi nhận và hiển thị.', 'success');
+    showToast('Cảm ơn bạn đã gửi đánh giá.', 'success');
   } catch (err) {
     showToast('Chưa thể gửi đánh giá lúc này. Vui lòng thử lại.', 'error');
   } finally {
@@ -1686,25 +1685,19 @@ document.getElementById('quickFeedbackForm').addEventListener('submit', async e 
 });
 
 // ================= KHỞI CHẠY =================
-async function enterApp() {
+function enterApp() {
   document.getElementById('authPortal').classList.add('hidden');
   document.getElementById('appShell').classList.remove('hidden');
   const today = new Date();
   lastRenderedDateStr = getLocalDateStr(today);
-  selectedCalDate = lastRenderedDateStr;
   document.getElementById('deadlineInput').value = lastRenderedDateStr;
   document.getElementById('currentDateLabel').textContent = today.toLocaleDateString('vi-VN');
   document.getElementById('heroDateLine').textContent =
     `Kế hoạch học tập • ${today.toLocaleDateString('vi-VN', { weekday: 'long', day: '2-digit', month: '2-digit', year: 'numeric' })}`;
-  const schedCdEl = document.getElementById('scheduleMidnightCountdown');
-  if (schedCdEl) schedCdEl.textContent = getCountdownToMidnight();
   if (CFG.GOOGLE_FORM_URL) {
     document.getElementById('googleFormLink').href = CFG.GOOGLE_FORM_URL;
   }
   startMidnightWatcher();
-  await Promise.all([loadSchedules(), loadFeedbacks()]);
-  await runAutoEndOfDayCheck();
-  setupMessagesRealtime();
   renderAll();
 }
 
@@ -1734,890 +1727,5 @@ async function bootstrap() {
     }
   }
 }
-
-
-// ================= V6: TỰ ĐỘNG KIỂM TRA CUỐI NGÀY =================
-async function runAutoEndOfDayCheck() {
-  if (!appState.profile) return;
-  const today = getLocalDateStr();
-  const deferredNeeded = appState.tasks.some(t => t.status === 'pending' && t.deadline && t.deadline < today);
-  document.getElementById('penaltyAlertBadge')?.classList.toggle('hidden', !deferredNeeded);
-
-  const todayTasks = appState.tasks.filter(t => t.deadline === today);
-  const allTodayDone = todayTasks.length > 0 && todayTasks.every(t => t.status === 'done');
-  const checkinState = getCheckinState(appState.profile);
-
-  if (allTodayDone && !checkinState.checkedInToday && !checkinState.isFinished) {
-    await performDailyCheckIn(25, 'endday');
-  }
-
-  const updatedState = getCheckinState(appState.profile);
-  const statusEl = document.getElementById('autoDayStatusText');
-  if (statusEl) {
-    if (updatedState.isFinished) {
-      statusEl.textContent = 'Chúc mừng bạn đã hoàn thành trọn vẹn thử thách 21 ngày!';
-    } else if (updatedState.checkedInToday) {
-      statusEl.textContent = 'Hôm nay đã hoàn tất điểm danh. Ngày mới sẽ tự mở lúc 00:00.';
-    } else {
-      statusEl.textContent = 'Việc chưa xong hôm nay có thể bấm "Dời sang mai", không bị trừ điểm.';
-    }
-  }
-}
-
-// ================= V6: QUẢN LÝ MÔN HỌC & SỬA NHIỆM VỤ =================
-let editingSubjectOld = null;
-let editingTaskId = null;
-
-function renderSubjectManager() {
-  const wrap = document.getElementById('subjectManagerList');
-  if (!wrap) return;
-  const counts = {};
-  appState.tasks.forEach(t => {
-    counts[t.subject] = (counts[t.subject] || 0) + 1;
-  });
-  const entries = Object.entries(counts);
-  if (entries.length === 0) {
-    wrap.innerHTML = '<div class="empty-state full-span">Chưa có môn học nào đang theo dõi. Thêm nhiệm vụ đầu tiên ở biểu mẫu trên.</div>';
-    return;
-  }
-  wrap.innerHTML = '';
-  entries.forEach(([subj, count]) => {
-    const card = document.createElement('div');
-    card.className = 'subject-manage-card';
-    card.innerHTML = `
-      <div>
-        <strong>${escapeHtml(subj)}</strong>
-        <span class="subject-manage-count">(${count} bài)</span>
-      </div>
-      <button type="button" class="btn-chip btn-rename-subj">Đổi tên</button>
-      <button type="button" class="btn-chip miss btn-delete-subj">Hủy môn</button>
-    `;
-    card.querySelector('.btn-rename-subj').addEventListener('click', () => openEditSubjectModal(subj));
-    card.querySelector('.btn-delete-subj').addEventListener('click', () => deleteSubject(subj));
-    wrap.appendChild(card);
-  });
-}
-
-function openEditSubjectModal(oldName) {
-  editingSubjectOld = oldName;
-  document.getElementById('editSubjectOldLabel').textContent = `Tên hiện tại: ${oldName}`;
-  document.getElementById('editSubjectNewInput').value = oldName;
-  document.getElementById('editSubjectModal').classList.remove('hidden');
-}
-
-document.getElementById('closeEditSubjectModal').addEventListener('click', () => {
-  document.getElementById('editSubjectModal').classList.add('hidden');
-});
-document.getElementById('cancelEditSubjectBtn').addEventListener('click', () => {
-  document.getElementById('editSubjectModal').classList.add('hidden');
-});
-
-document.getElementById('editSubjectForm').addEventListener('submit', async e => {
-  e.preventDefault();
-  const newName = document.getElementById('editSubjectNewInput').value.trim();
-  if (!newName || !editingSubjectOld || newName === editingSubjectOld) {
-    document.getElementById('editSubjectModal').classList.add('hidden');
-    return;
-  }
-  if (appState.mode === 'remote') {
-    const { error } = await backend
-      .from('tasks')
-      .update({ subject: newName })
-      .eq('user_id', appState.userId)
-      .eq('subject', editingSubjectOld);
-    if (error) {
-      showToast('Không thể đổi tên môn học lúc này.', 'error');
-      return;
-    }
-  }
-  appState.tasks.forEach(t => {
-    if (t.subject === editingSubjectOld) t.subject = newName;
-  });
-  document.getElementById('editSubjectModal').classList.add('hidden');
-  await syncProfileStats();
-  renderAll();
-  showToast(`Đã đổi tên môn học thành "${newName}".`, 'success');
-});
-
-async function deleteSubject(subjectName) {
-  const ok = window.confirm(`Hủy môn "${subjectName}" sẽ xóa toàn bộ nhiệm vụ thuộc môn này. Bạn chắc chắn muốn tiếp tục?`);
-  if (!ok) return;
-  if (appState.mode === 'remote') {
-    const { error } = await backend
-      .from('tasks')
-      .delete()
-      .eq('user_id', appState.userId)
-      .eq('subject', subjectName);
-    if (error) {
-      showToast('Không thể hủy môn học lúc này.', 'error');
-      return;
-    }
-  }
-  appState.tasks = appState.tasks.filter(t => t.subject !== subjectName);
-  await syncProfileStats();
-  renderAll();
-  showToast(`Đã hủy môn học "${subjectName}".`);
-}
-
-window.openEditTaskModal = function (taskId) {
-  const task = appState.tasks.find(t => t.id === taskId);
-  if (!task) return;
-  editingTaskId = taskId;
-  document.getElementById('editTaskSubjectInput').value = task.subject;
-  document.getElementById('editTaskTitleInput').value = task.title;
-  document.getElementById('editTaskDeadlineInput').value = task.deadline;
-  document.getElementById('editTaskXpInput').value = String(task.xp || 40);
-  document.getElementById('editTaskModal').classList.remove('hidden');
-};
-
-document.getElementById('closeEditTaskModal').addEventListener('click', () => {
-  document.getElementById('editTaskModal').classList.add('hidden');
-});
-document.getElementById('cancelEditTaskBtn').addEventListener('click', () => {
-  document.getElementById('editTaskModal').classList.add('hidden');
-});
-
-document.getElementById('editTaskForm').addEventListener('submit', async e => {
-  e.preventDefault();
-  const task = appState.tasks.find(t => t.id === editingTaskId);
-  if (!task) return;
-  const subject = document.getElementById('editTaskSubjectInput').value.trim();
-  const title = document.getElementById('editTaskTitleInput').value.trim();
-  const deadline = document.getElementById('editTaskDeadlineInput').value;
-  const xp = Math.min(200, Math.max(5, parseInt(document.getElementById('editTaskXpInput').value, 10) || 40));
-
-  if (appState.mode === 'remote') {
-    const { error } = await backend
-      .from('tasks')
-      .update({ subject, title, deadline, xp })
-      .eq('id', task.id)
-      .eq('user_id', appState.userId);
-    if (error) {
-      showToast('Không thể cập nhật nhiệm vụ.', 'error');
-      return;
-    }
-  }
-  task.subject = subject;
-  task.title = title;
-  task.deadline = deadline;
-  task.xp = xp;
-  document.getElementById('editTaskModal').classList.add('hidden');
-  await syncProfileStats();
-  renderAll();
-  showToast('Đã cập nhật nhiệm vụ.', 'success');
-});
-
-// ================= V6: TÌM KIẾM BẠN HỌC =================
-document.getElementById('buddySearchInput').addEventListener('input', () => {
-  if (!appState.profile) return;
-  renderStudyMatches(appState.profile, computeMetrics(appState.profile, appState.tasks));
-});
-
-// ================= V6: ĐỒNG HỒ ĐẾM NGƯỢC & LỊCH HỌC =================
-const STORAGE_SCHEDULES = 'breaktheloop_schedules_v1';
-let timerTotalSec = 25 * 60;
-let timerRemainSec = 25 * 60;
-let timerMode = 'focus';
-let timerInterval = null;
-let calViewDate = new Date();
-let selectedCalDate = getLocalDateStr();
-let schedulesList = [];
-
-function formatMMSS(sec) {
-  const m = String(Math.floor(sec / 60)).padStart(2, '0');
-  const s = String(sec % 60).padStart(2, '0');
-  return `${m}:${s}`;
-}
-
-function updateTimerUI() {
-  const disp = document.getElementById('focusTimerDisplay');
-  const bar = document.getElementById('focusTimerProgress');
-  if (disp) disp.textContent = formatMMSS(Math.max(0, timerRemainSec));
-  if (bar) {
-    const pct = timerTotalSec > 0 ? Math.max(0, Math.min(100, (timerRemainSec / timerTotalSec) * 100)) : 0;
-    bar.style.width = `${pct}%`;
-  }
-}
-
-function playFinishBeep() {
-  try {
-    const ctx = new (window.AudioContext || window.webkitAudioContext)();
-    const osc = ctx.createOscillator();
-    osc.type = 'sine';
-    osc.frequency.value = 660;
-    osc.connect(ctx.destination);
-    osc.start();
-    setTimeout(() => { osc.stop(); ctx.close(); }, 340);
-  } catch {}
-}
-
-function setTimerMinutes(mins, mode = 'focus') {
-  clearInterval(timerInterval);
-  timerInterval = null;
-  timerMode = mode;
-  timerTotalSec = Math.max(1, mins) * 60;
-  timerRemainSec = timerTotalSec;
-  updateTimerUI();
-  document.getElementById('timerStartPauseBtn').textContent = 'Bắt đầu';
-  document.getElementById('focusTimerStatus').textContent =
-    mode === 'break'
-      ? `Đã đặt giờ nghỉ ${mins} phút`
-      : `Đã đặt phiên tập trung ${mins} phút (+10 XP khi hoàn thành)`;
-}
-
-document.querySelectorAll('.preset-btn').forEach(btn => {
-  btn.addEventListener('click', () => {
-    document.querySelectorAll('.preset-btn').forEach(b => b.classList.remove('active'));
-    btn.classList.add('active');
-    const mins = parseInt(btn.dataset.minutes, 10);
-    const mode = btn.dataset.mode || 'focus';
-    document.getElementById('customMinutesInput').value = String(mins);
-    setTimerMinutes(mins, mode);
-  });
-});
-
-document.getElementById('applyCustomTimerBtn').addEventListener('click', () => {
-  const mins = Math.min(180, Math.max(1, parseInt(document.getElementById('customMinutesInput').value, 10) || 25));
-  document.querySelectorAll('.preset-btn').forEach(b => b.classList.remove('active'));
-  setTimerMinutes(mins, 'focus');
-});
-
-document.getElementById('timerStartPauseBtn').addEventListener('click', () => {
-  const btn = document.getElementById('timerStartPauseBtn');
-  if (timerInterval) {
-    clearInterval(timerInterval);
-    timerInterval = null;
-    btn.textContent = 'Tiếp tục';
-    document.getElementById('focusTimerStatus').textContent = 'Đang tạm dừng';
-    return;
-  }
-  btn.textContent = 'Tạm dừng';
-  document.getElementById('focusTimerStatus').textContent =
-    timerMode === 'break' ? 'Đang nghỉ giải lao...' : 'Đang tập trung...';
-  timerInterval = setInterval(async () => {
-    timerRemainSec -= 1;
-    updateTimerUI();
-    if (timerRemainSec <= 0) {
-      clearInterval(timerInterval);
-      timerInterval = null;
-      btn.textContent = 'Bắt đầu';
-      playFinishBeep();
-      if (timerMode === 'focus' && appState.profile) {
-        document.getElementById('focusTimerStatus').textContent = 'Hoàn thành phiên tập trung (+10 XP)!';
-        appState.profile.xp = (appState.profile.xp || 0) + 10;
-        await syncProfileStats();
-        renderAll();
-        showToast('Xuất sắc! Hoàn thành phiên tập trung (+10 XP).', 'success');
-      } else {
-        document.getElementById('focusTimerStatus').textContent = 'Hết giờ nghỉ — sẵn sàng quay lại học!';
-        showToast('Hết giờ nghỉ, quay lại phiên học tiếp theo nhé.');
-      }
-      timerRemainSec = timerTotalSec;
-      updateTimerUI();
-    }
-  }, 1000);
-});
-
-document.getElementById('timerResetBtn').addEventListener('click', () => {
-  setTimerMinutes(Math.round(timerTotalSec / 60), timerMode);
-});
-
-async function loadSchedules() {
-  if (!appState.userId) return;
-  if (appState.mode === 'remote') {
-    const { data, error } = await backend
-      .from('study_schedules')
-      .select('*')
-      .eq('user_id', appState.userId)
-      .order('schedule_date', { ascending: true })
-      .order('start_time', { ascending: true });
-    if (!error && data) {
-      schedulesList = data;
-    } else if (error) {
-      schedulesList = [];
-      console.warn('Schedules load note:', error.message);
-    }
-  } else {
-    try {
-      const map = JSON.parse(localStorage.getItem(STORAGE_SCHEDULES)) || {};
-      schedulesList = map[appState.userId] || [];
-    } catch {
-      schedulesList = [];
-    }
-  }
-}
-
-function saveLocalSchedules() {
-  try {
-    const map = JSON.parse(localStorage.getItem(STORAGE_SCHEDULES)) || {};
-    map[appState.userId] = schedulesList;
-    localStorage.setItem(STORAGE_SCHEDULES, JSON.stringify(map));
-  } catch {}
-}
-
-function renderCalendarAndSchedules() {
-  const grid = document.getElementById('calendarDaysGrid');
-  const monthLabel = document.getElementById('calendarMonthLabel');
-  if (!grid || !monthLabel) return;
-
-  const year = calViewDate.getFullYear();
-  const month = calViewDate.getMonth();
-  monthLabel.textContent = `Tháng ${month + 1}/${year}`;
-  const firstDay = new Date(year, month, 1);
-  const startOffset = (firstDay.getDay() + 6) % 7;
-  const daysInMonth = new Date(year, month + 1, 0).getDate();
-  const todayStr = getLocalDateStr();
-
-  grid.innerHTML = '';
-  for (let i = 0; i < startOffset; i++) {
-    const blank = document.createElement('div');
-    blank.className = 'cal-day-cell empty';
-    grid.appendChild(blank);
-  }
-  for (let d = 1; d <= daysInMonth; d++) {
-    const ds = `${year}-${String(month + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
-    const hasTask = appState.tasks.some(t => t.deadline === ds);
-    const hasSched = schedulesList.some(s => s.schedule_date === ds);
-    const cell = document.createElement('button');
-    cell.type = 'button';
-    cell.className = `cal-day-cell${ds === todayStr ? ' today' : ''}${ds === selectedCalDate ? ' selected' : ''}`;
-    cell.innerHTML = `<span>${d}</span><span class="cal-dot-row">${hasTask ? '<i class="cal-dot"></i>' : ''}${hasSched ? '<i class="cal-dot sched"></i>' : ''}</span>`;
-    cell.addEventListener('click', () => {
-      selectedCalDate = ds;
-      renderCalendarAndSchedules();
-    });
-    grid.appendChild(cell);
-  }
-
-  document.getElementById('selectedDateTitle').textContent = `Khung giờ ngày ${formatShortDate(selectedCalDate)}`;
-
-  const dlEl = document.getElementById('scheduleDayDeadlines');
-  const dayTasks = appState.tasks.filter(t => t.deadline === selectedCalDate);
-  if (dayTasks.length > 0) {
-    const titles = dayTasks.map(t => escapeHtml(`${t.subject}: ${t.title}`)).join(' • ');
-    dlEl.innerHTML = `<div class="schedule-deadlines-box"><strong>Hạn nhiệm vụ trong ngày (${dayTasks.length}):</strong> ${titles}</div>`;
-  } else {
-    dlEl.innerHTML = '';
-  }
-
-  const listEl = document.getElementById('scheduleDayItems');
-  const dayScheds = schedulesList
-    .filter(s => s.schedule_date === selectedCalDate)
-    .sort((a, b) => (a.start_time || '').localeCompare(b.start_time || ''));
-
-  if (dayScheds.length === 0) {
-    listEl.innerHTML = '<div class="empty-state">Chưa có ca học nào được đặt trong ngày này.</div>';
-    return;
-  }
-  listEl.innerHTML = '';
-  dayScheds.forEach(item => {
-    const card = document.createElement('div');
-    card.className = 'task-card';
-    card.innerHTML = `
-      <div class="task-meta">
-        <div class="task-subject-row">
-          <span class="subject-tag">${escapeHtml(item.start_time)} – ${escapeHtml(item.end_time)}</span>
-          <span class="xp-tag">${escapeHtml(item.subject)}</span>
-        </div>
-        <h4>${escapeHtml(item.note || item.subject)}</h4>
-      </div>
-      <div class="task-actions">
-        <button type="button" class="btn-chip ${item.is_done ? 'view-proof' : 'verify'} btn-toggle-sched">${item.is_done ? 'Đã xong' : 'Đánh dấu xong'}</button>
-        <button type="button" class="btn-chip miss btn-del-sched">Xóa</button>
-      </div>
-    `;
-    card.querySelector('.btn-toggle-sched').addEventListener('click', async () => {
-      item.is_done = !item.is_done;
-      if (appState.mode === 'remote') {
-        await backend.from('study_schedules').update({ is_done: item.is_done }).eq('id', item.id).eq('user_id', appState.userId);
-      } else {
-        saveLocalSchedules();
-      }
-      renderCalendarAndSchedules();
-    });
-    card.querySelector('.btn-del-sched').addEventListener('click', async () => {
-      if (appState.mode === 'remote') {
-        await backend.from('study_schedules').delete().eq('id', item.id).eq('user_id', appState.userId);
-      }
-      schedulesList = schedulesList.filter(s => s.id !== item.id);
-      if (appState.mode !== 'remote') saveLocalSchedules();
-      renderCalendarAndSchedules();
-    });
-    listEl.appendChild(card);
-  });
-}
-
-document.getElementById('calPrevMonthBtn').addEventListener('click', () => {
-  calViewDate.setMonth(calViewDate.getMonth() - 1);
-  renderCalendarAndSchedules();
-});
-document.getElementById('calNextMonthBtn').addEventListener('click', () => {
-  calViewDate.setMonth(calViewDate.getMonth() + 1);
-  renderCalendarAndSchedules();
-});
-
-document.getElementById('addScheduleForm').addEventListener('submit', async e => {
-  e.preventDefault();
-  const start_time = document.getElementById('schedStartInput').value;
-  const end_time = document.getElementById('schedEndInput').value;
-  if (end_time <= start_time) {
-    showToast('Giờ kết thúc phải sau giờ bắt đầu.', 'error');
-    return;
-  }
-  const payload = {
-    schedule_date: selectedCalDate,
-    start_time,
-    end_time,
-    subject: document.getElementById('schedSubjectInput').value.trim(),
-    note: document.getElementById('schedNoteInput').value.trim(),
-    is_done: false
-  };
-  if (appState.mode === 'remote') {
-    const { data, error } = await backend
-      .from('study_schedules')
-      .insert({ ...payload, user_id: appState.userId })
-      .select()
-      .single();
-    if (error) {
-      showToast('Chưa thể lưu khung giờ. Hãy đảm bảo đã chạy supabase-setup.sql mới nhất.', 'error');
-      return;
-    }
-    schedulesList.push(data);
-  } else {
-    schedulesList.push({ ...payload, id: Date.now() });
-    saveLocalSchedules();
-  }
-  e.target.reset();
-  document.getElementById('schedStartInput').value = '19:30';
-  document.getElementById('schedEndInput').value = '20:30';
-  renderCalendarAndSchedules();
-  showToast('Đã thêm ca học vào lịch.', 'success');
-});
-
-// ================= V6: NHẮN TIN CÙNG BẠN BÈ =================
-const STORAGE_MESSAGES = 'breaktheloop_messages_v1';
-let activeChatPeer = null;
-let chatMessages = [];
-
-function setupMessagesRealtime() {
-  if (appState.mode !== 'remote' || !backend || !appState.userId || window.__chatChannel) return;
-  try {
-    window.__chatChannel = backend
-      .channel(`messages-user-${appState.userId}`)
-      .on(
-        'postgres_changes',
-        { event: 'INSERT', schema: 'public', table: 'messages', filter: `receiver_id=eq.${appState.userId}` },
-        payload => {
-          const msg = payload.new;
-          if (activeChatPeer && msg && msg.sender_id === activeChatPeer.id) {
-            chatMessages.push(msg);
-            renderChatMessages();
-          } else if (msg) {
-            showToast('Bạn có tin nhắn mới từ bạn học!');
-          }
-        }
-      )
-      .subscribe();
-  } catch (err) {
-    console.warn('Realtime chat unavailable:', err);
-  }
-}
-
-function getLocalChatKey(peerId) {
-  return `${appState.userId || 'local'}::${peerId}`;
-}
-
-function renderChatFriendList() {
-  const listEl = document.getElementById('chatFriendList');
-  if (!listEl || !appState.profile) return;
-  const q = (document.getElementById('chatFriendSearchInput')?.value || '').trim().toLowerCase();
-  const peers = appState.allProfiles.filter(p => p.id !== appState.profile.id && (
-    !q || (p.fullname || '').toLowerCase().includes(q) || (p.username || '').toLowerCase().includes(q)
-  ));
-  listEl.innerHTML = '';
-  if (peers.length === 0) {
-    listEl.innerHTML = '<div style="padding:14px;font-size:12.5px;color:#64748B;">Không tìm thấy bạn học phù hợp.</div>';
-    return;
-  }
-  peers.forEach(peer => {
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = `chat-friend-item${activeChatPeer?.id === peer.id ? ' active' : ''}`;
-    btn.innerHTML = `<strong>${escapeHtml(peer.fullname)}</strong><span>@${escapeHtml(peer.username || 'hocvien')} • ${peer.streak || 0} ngày chuỗi</span>`;
-    btn.addEventListener('click', () => openChatWithPeer(peer));
-    listEl.appendChild(btn);
-  });
-}
-
-document.getElementById('chatFriendSearchInput').addEventListener('input', renderChatFriendList);
-document.getElementById('chatRefreshBtn').addEventListener('click', () => {
-  if (activeChatPeer) openChatWithPeer(activeChatPeer);
-});
-
-async function openChatWithPeer(peer) {
-  activeChatPeer = peer;
-  document.getElementById('chatActiveName').textContent = peer.fullname;
-  document.getElementById('chatActiveMeta').textContent = `@${peer.username || 'hocvien'} • ${(peer.subjects || []).length} môn học`;
-  document.getElementById('chatMessageInput').disabled = false;
-  document.getElementById('chatSendBtn').disabled = false;
-  document.getElementById('chatRefreshBtn').classList.toggle('hidden', appState.mode !== 'remote');
-  renderChatFriendList();
-
-  if (appState.mode === 'remote') {
-    const { data, error } = await backend
-      .from('messages')
-      .select('*')
-      .or(`and(sender_id.eq.${appState.userId},receiver_id.eq.${peer.id}),and(sender_id.eq.${peer.id},receiver_id.eq.${appState.userId})`)
-      .order('created_at', { ascending: true });
-    chatMessages = (!error && data) ? data : [];
-    if (error) showToast('Không thể tải tin nhắn. Hãy kiểm tra bảng messages trên Supabase.', 'error');
-  } else {
-    try {
-      const store = JSON.parse(localStorage.getItem(STORAGE_MESSAGES)) || {};
-      chatMessages = store[getLocalChatKey(peer.id)] || [];
-    } catch {
-      chatMessages = [];
-    }
-  }
-  renderChatMessages();
-}
-
-function renderChatMessages() {
-  const box = document.getElementById('chatMessagesBox');
-  if (!box) return;
-  box.innerHTML = '';
-  if (chatMessages.length === 0) {
-    box.innerHTML = '<div class="empty-state">Hãy gửi lời chào đầu tiên để bắt đầu học cùng nhau.</div>';
-    return;
-  }
-  chatMessages.forEach(msg => {
-    const isMine = msg.sender_id === appState.userId;
-    const div = document.createElement('div');
-    div.className = `chat-bubble ${isMine ? 'mine' : 'theirs'}`;
-    const timeStr = msg.created_at
-      ? new Date(msg.created_at).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })
-      : '';
-    div.innerHTML = `${escapeHtml(msg.content)}<small>${timeStr}</small>`;
-    box.appendChild(div);
-  });
-  box.scrollTop = box.scrollHeight;
-}
-
-document.getElementById('chatSendForm').addEventListener('submit', async e => {
-  e.preventDefault();
-  if (!activeChatPeer) return;
-  const input = document.getElementById('chatMessageInput');
-  const content = input.value.trim();
-  if (!content) return;
-  input.value = '';
-
-  const newMsg = {
-    sender_id: appState.userId,
-    receiver_id: activeChatPeer.id,
-    content,
-    created_at: new Date().toISOString()
-  };
-
-  if (appState.mode === 'remote') {
-    const { data, error } = await backend.from('messages').insert(newMsg).select().single();
-    if (error) {
-      showToast('Chưa thể gửi tin nhắn. Hãy chạy supabase-setup.sql mới nhất trên Supabase.', 'error');
-      return;
-    }
-    chatMessages.push(data);
-    renderChatMessages();
-  } else {
-    const targetPeer = activeChatPeer;
-    const key = getLocalChatKey(targetPeer.id);
-    chatMessages.push({ ...newMsg, id: Date.now() });
-    const store = JSON.parse(localStorage.getItem(STORAGE_MESSAGES)) || {};
-    store[key] = chatMessages;
-    localStorage.setItem(STORAGE_MESSAGES, JSON.stringify(store));
-    renderChatMessages();
-
-    // Trả lời mô phỏng nhẹ nhàng ở chế độ tài khoản mẫu
-    if (String(targetPeer.id).startsWith('peer-') && chatMessages.filter(m => m.sender_id === appState.userId).length === 1) {
-      setTimeout(() => {
-        const reply = {
-          id: Date.now() + 1,
-          sender_id: targetPeer.id,
-          receiver_id: appState.userId,
-          content: `Chào ${appState.profile?.fullname || 'bạn'}! Cùng nhau giữ chuỗi học tập hôm nay nhé.`,
-          created_at: new Date().toISOString()
-        };
-        const latest = JSON.parse(localStorage.getItem(STORAGE_MESSAGES)) || {};
-        latest[key] = [...(latest[key] || []), reply];
-        localStorage.setItem(STORAGE_MESSAGES, JSON.stringify(latest));
-        if (activeChatPeer?.id === targetPeer.id) {
-          chatMessages = latest[key];
-          renderChatMessages();
-        }
-      }, 900);
-    }
-  }
-});
-
-// ================= V6: ĐÁNH GIÁ & GÓP Ý THỰC TẾ =================
-const STORAGE_FEEDBACKS = 'breaktheloop_feedbacks_v1';
-let recentFeedbacks = [];
-
-async function loadFeedbacks() {
-  if (appState.mode === 'remote') {
-    const { data, error } = await backend
-      .from('feedbacks')
-      .select('*')
-      .order('created_at', { ascending: false })
-      .limit(20);
-    recentFeedbacks = (!error && data) ? data : [];
-  } else {
-    try {
-      recentFeedbacks = JSON.parse(localStorage.getItem(STORAGE_FEEDBACKS)) || [];
-    } catch {
-      recentFeedbacks = [];
-    }
-  }
-}
-
-function renderRecentFeedbacks() {
-  const listEl = document.getElementById('recentFeedbackList');
-  const badgeEl = document.getElementById('avgRatingBadge');
-  if (!listEl || !badgeEl) return;
-  if (recentFeedbacks.length === 0) {
-    badgeEl.textContent = 'Chưa có đánh giá';
-    listEl.innerHTML = '<div class="empty-state">Chưa có góp ý nào được ghi nhận. Hãy là người đầu tiên chia sẻ!</div>';
-    return;
-  }
-  const avg = (recentFeedbacks.reduce((s, f) => s + (Number(f.rating) || 0), 0) / recentFeedbacks.length).toFixed(1);
-  badgeEl.textContent = `Trung bình ${avg}/5 (${recentFeedbacks.length} lượt)`;
-  listEl.innerHTML = '';
-  recentFeedbacks.forEach(fb => {
-    const ratingVal = Math.min(5, Math.max(1, Number(fb.rating) || 5));
-    const dateStr = fb.created_at ? new Date(fb.created_at).toLocaleDateString('vi-VN') : '';
-    const featName = FEATURE_LABELS[fb.favorite_feature] || fb.favorite_feature || '';
-    const card = document.createElement('div');
-    card.className = 'feedback-entry-card';
-    card.innerHTML = `
-      <div class="feedback-entry-head">
-        <strong>${escapeHtml(fb.author_name || 'Học viên')}</strong>
-        <span style="color:#D97706;font-weight:700;letter-spacing:1px;">${'★'.repeat(ratingVal)}${'☆'.repeat(5 - ratingVal)}</span>
-      </div>
-      <p style="font-size:13px;color:#475569;">${escapeHtml(fb.comment)}</p>
-      <div class="feedback-entry-meta">${featName ? escapeHtml(featName) : ''}${featName && dateStr ? ' • ' : ''}${dateStr}</div>
-    `;
-    listEl.appendChild(card);
-  });
-}
-
-// ================= V7: TICK NHANH, CHẤT LƯỢNG & GỠ NGỢP =================
-const DEFAULT_SUBJECT_CHIPS = ['Giải tích 1', 'Tiếng Anh', 'Lập trình', 'Tự học'];
-const PRESET_TASKS = [
-  { subject: 'Giải tích 1', title: 'Làm xong 5 bài tập ngắn', xp: 30 },
-  { subject: 'Tiếng Anh', title: 'Ôn 15 từ vựng mới', xp: 20 },
-  { subject: 'Lập trình', title: 'Hoàn thành 1 hàm / 1 bài code', xp: 40 },
-  { subject: 'Tự học', title: 'Đọc & tóm tắt 5 trang giáo trình', xp: 25 },
-  { subject: 'Tự học', title: 'Xem lại phần bài còn vướng', xp: 25 }
-];
-
-const BLOCK_REASON_TIPS = {
-  big: 'Cắt đôi mục tiêu ngay lúc này: chỉ chọn làm 1 ý đầu hoặc 2 câu đầu, xong rồi tick mức "Đạt một phần".',
-  unclear: 'Viết ra đúng 1 hành động cụ thể nhìn thấy được (mở trang nào, giải câu số mấy) vào ô thêm nhanh.',
-  perfect: 'Cho phép bản nháp đầu tiên được sai. Làm xong bản chưa đẹp vẫn tốt hơn để trống cả ngày.',
-  tired: 'Bật chế độ "Hơi ngợp (chỉ 1 việc)", làm nhẹ 1 mục rồi nghỉ. Các mục còn lại bấm "Dời sang mai".'
-};
-
-let calmMode = 'all';
-
-function parseQualityFromNote(task) {
-  const note = (task.proof_note || '').trim();
-  let key = 'good';
-  let label = 'Hoàn thành tốt';
-  let cleanNote = note;
-
-  if (note.startsWith('[Cần xem lại]')) {
-    key = 'review';
-    label = 'Cần xem lại';
-    cleanNote = note.slice('[Cần xem lại]'.length).trim();
-  } else if (note.startsWith('[Làm sâu]')) {
-    key = 'deep';
-    label = 'Làm sâu';
-    cleanNote = note.slice('[Làm sâu]'.length).trim();
-  } else if (note.startsWith('[Đạt một phần]')) {
-    key = 'partial';
-    label = 'Đạt một phần';
-    cleanNote = note.slice('[Đạt một phần]'.length).trim();
-  } else if (note.startsWith('[Hoàn thành tốt]')) {
-    key = 'good';
-    label = 'Hoàn thành tốt';
-    cleanNote = note.slice('[Hoàn thành tốt]'.length).trim();
-  }
-
-  if (task.status !== 'done') {
-    return { key: 'none', label: '', badgeClass: '', cleanNote };
-  }
-  return {
-    key,
-    label: task.proof_url ? `${label} • Có ảnh` : label,
-    badgeClass: task.proof_url ? 'verified' : key,
-    cleanNote
-  };
-}
-
-function getEarnedXpForTask(task) {
-  if (task.status !== 'done') return 0;
-  const note = (task.proof_note || '').trim();
-  let base = Number(task.xp) || 0;
-  if (note.startsWith('[Đạt một phần]') || note.startsWith('[Cần xem lại]')) {
-    base = Math.round(base * 0.6);
-  } else if (note.startsWith('[Làm sâu]')) {
-    base += 10;
-  }
-  if (task.proof_url) base += 15;
-  return base;
-}
-
-function renderQuickTickBoard() {
-  const subjWrap = document.getElementById('quickSubjectChips');
-  const presetWrap = document.getElementById('quickPresetGrid');
-  const hiddenSubj = document.getElementById('quickSelectedSubject');
-  if (!subjWrap || !presetWrap || !hiddenSubj) return;
-
-  const userSubjects = [...new Set(appState.tasks.map(t => t.subject).filter(Boolean))];
-  const chips = [...new Set([...userSubjects, ...DEFAULT_SUBJECT_CHIPS])];
-  if (!chips.includes(hiddenSubj.value)) hiddenSubj.value = chips[0];
-
-  subjWrap.innerHTML = '';
-  chips.forEach(subj => {
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = `pick-chip${hiddenSubj.value === subj ? ' active' : ''}`;
-    btn.textContent = subj;
-    btn.addEventListener('click', () => {
-      hiddenSubj.value = subj;
-      subjWrap.querySelectorAll('.pick-chip').forEach(b => b.classList.toggle('active', b === btn));
-    });
-    subjWrap.appendChild(btn);
-  });
-
-  presetWrap.innerHTML = '';
-  PRESET_TASKS.forEach(item => {
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'preset-task-chip';
-    btn.textContent = `+ ${item.subject}: ${item.title}`;
-    btn.addEventListener('click', () => quickAddTask(item.subject, item.title, item.xp));
-    presetWrap.appendChild(btn);
-  });
-}
-
-async function quickAddTask(subject, title, xp = 30) {
-  const deadline = getLocalDateStr();
-  if (appState.mode === 'remote') {
-    const { data, error } = await backend
-      .from('tasks')
-      .insert({ user_id: appState.userId, subject, title, deadline, xp, status: 'pending', late_count: 0 })
-      .select()
-      .single();
-    if (error) {
-      showToast('Chưa thể thêm nhiệm vụ lúc này.', 'error');
-      return;
-    }
-    appState.tasks.unshift(data);
-  } else {
-    appState.tasks.unshift({
-      id: Date.now(), subject, title, deadline, xp,
-      status: 'pending', late_count: 0, proof_url: null, proof_note: ''
-    });
-  }
-  await syncProfileStats();
-  renderAll();
-  showToast(`Đã thêm "${title}" — xong thì bấm ô vuông để tick.`, 'success');
-}
-
-document.getElementById('quickAddForm')?.addEventListener('submit', async e => {
-  e.preventDefault();
-  const titleEl = document.getElementById('quickTaskTitleInput');
-  const subject = document.getElementById('quickSelectedSubject').value || 'Chung';
-  const title = titleEl.value.trim();
-  if (!title) return;
-  titleEl.value = '';
-  await quickAddTask(subject, title, 30);
-});
-
-document.querySelectorAll('[data-calm-mode]').forEach(btn => {
-  btn.addEventListener('click', () => {
-    calmMode = btn.dataset.calmMode;
-    document.querySelectorAll('[data-calm-mode]').forEach(b => {
-      b.classList.toggle('active', b.dataset.calmMode === calmMode);
-    });
-    document.getElementById('blockedHelperBox')?.classList.toggle('hidden', calmMode !== 'blocked');
-    renderTasks(appState.tasks);
-  });
-});
-
-document.querySelectorAll('.reason-chip').forEach(btn => {
-  btn.addEventListener('click', () => {
-    document.querySelectorAll('.reason-chip').forEach(b => b.classList.remove('active'));
-    btn.classList.add('active');
-    const el = document.getElementById('blockedSuggestionText');
-    if (el) el.textContent = BLOCK_REASON_TIPS[btn.dataset.reason] || '';
-  });
-});
-
-window.deferTaskToTomorrow = async function (taskId) {
-  const task = appState.tasks.find(t => t.id === taskId);
-  if (!task || task.status === 'done') return;
-  const tomorrow = getOffsetDateStr(1);
-  if (appState.mode === 'remote') {
-    const { error } = await backend
-      .from('tasks')
-      .update({ status: 'pending', deadline: tomorrow })
-      .eq('id', task.id)
-      .eq('user_id', appState.userId);
-    if (error) {
-      showToast('Chưa thể dời lịch lúc này.', 'error');
-      return;
-    }
-  }
-  task.status = 'pending';
-  task.deadline = tomorrow;
-  await syncProfileStats();
-  renderAll();
-  showToast('Đã dời sang ngày mai — không trừ điểm.');
-};
-
-window.undoTickTask = async function (taskId) {
-  const task = appState.tasks.find(t => t.id === taskId);
-  if (!task || task.status !== 'done') return;
-  if (!confirm('Chuyển nhiệm vụ này về chưa xong và hoàn lại điểm XP vừa cộng?')) return;
-
-  const refund = getEarnedXpForTask(task);
-  if (appState.mode === 'remote') {
-    const { error } = await backend
-      .from('tasks')
-      .update({ status: 'pending', proof_url: null, proof_note: '' })
-      .eq('id', task.id)
-      .eq('user_id', appState.userId);
-    if (error) {
-      showToast('Chưa thể hoàn tác lúc này.', 'error');
-      return;
-    }
-  }
-
-  task.status = 'pending';
-  task.proof_url = null;
-  task.proof_note = '';
-  appState.profile.xp = Math.max(0, (appState.profile.xp || 0) - refund);
-  await syncProfileStats();
-  renderAll();
-  showToast(`Đã bỏ tick nhiệm vụ (-${refund} XP).`);
-};
-
-document.querySelectorAll('#proofQualityGroup .quality-opt').forEach(btn => {
-  btn.addEventListener('click', () => {
-    document.querySelectorAll('#proofQualityGroup .quality-opt').forEach(b => b.classList.remove('active'));
-    btn.classList.add('active');
-    document.getElementById('proofQualityInput').value = btn.dataset.quality;
-  });
-});
 
 bootstrap();
