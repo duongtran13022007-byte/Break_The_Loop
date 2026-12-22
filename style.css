@@ -2692,3 +2692,313 @@ h1, h2, h3, h4, .brand-name, .sidebar-logo-title {
     grid-template-columns: 1fr;
   }
 }
+
+
+/* ================= V7: TICK NHIỆM VỤ, CHẤT LƯỢNG & GỠ NGỢP ================= */
+.alert-chip.neutral {
+  background: var(--bg-subtle);
+  color: var(--text-secondary);
+  border: 1px solid var(--border-strong);
+}
+
+.calm-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.calm-panel-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.calm-mode-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.calm-chip {
+  padding: 6px 11px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-page);
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.calm-chip.active {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: #FFFFFF;
+}
+
+.calm-hint-banner {
+  font-size: 12.5px;
+  color: var(--text-secondary);
+  background: var(--primary-soft);
+  border: 1px solid var(--primary-border);
+  border-radius: var(--radius-md);
+  padding: 8px 12px;
+}
+
+.blocked-helper {
+  border-top: 1px solid var(--border);
+  padding-top: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.blocked-label {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.reason-chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.reason-chip {
+  padding: 6px 11px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--primary-border);
+  background: var(--primary-soft);
+  color: var(--primary);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.reason-chip.active {
+  background: var(--primary);
+  color: #FFFFFF;
+}
+
+.blocked-suggestion {
+  font-size: 13px;
+  color: var(--text-primary);
+  background: var(--bg-page);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 10px 12px;
+}
+
+.quick-label {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-muted);
+  margin-bottom: 7px;
+}
+
+.subject-pick-row,
+.preset-task-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.pick-chip {
+  padding: 6px 11px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-page);
+  color: var(--text-secondary);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.pick-chip.active {
+  background: var(--primary-soft);
+  border-color: var(--primary);
+  color: var(--primary);
+}
+
+.preset-task-chip {
+  padding: 7px 11px;
+  border-radius: var(--radius-sm);
+  border: 1px dashed var(--border-strong);
+  background: var(--bg-page);
+  color: var(--text-primary);
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: border-color 0.14s ease, background-color 0.14s ease;
+}
+
+.preset-task-chip:hover {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+}
+
+.quick-add-row {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.quick-add-row input[type="text"] {
+  flex: 1;
+  padding: 9px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  font-size: 13.5px;
+  font-family: inherit;
+}
+
+.quick-add-row input[type="text"]:focus {
+  outline: none;
+  border-color: var(--primary);
+}
+
+.advanced-details {
+  margin-top: 14px;
+  border-top: 1px solid var(--border);
+  padding-top: 10px;
+}
+
+.advanced-details summary {
+  cursor: pointer;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.advanced-inner {
+  margin-top: 12px;
+}
+
+.task-card.tick-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.tick-btn {
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  border: 2px solid var(--border-strong);
+  background: var(--bg-surface);
+  color: #FFFFFF;
+  flex-shrink: 0;
+  margin-top: 2px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.tick-btn:hover {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+}
+
+.tick-btn.checked {
+  background: var(--emerald);
+  border-color: var(--emerald);
+}
+
+.tick-btn.checked:hover {
+  opacity: 0.85;
+}
+
+.task-card.is-done h4 {
+  text-decoration: line-through;
+  color: var(--text-muted);
+}
+
+.quality-pill {
+  font-size: 11.5px;
+  font-weight: 700;
+  padding: 3px 8px;
+  border-radius: 999px;
+}
+
+.quality-pill.verified { background: var(--emerald-soft); color: var(--emerald); }
+.quality-pill.deep { background: var(--primary-soft); color: var(--primary); }
+.quality-pill.good { background: var(--bg-subtle); color: var(--text-secondary); }
+.quality-pill.partial,
+.quality-pill.review { background: var(--amber-soft); color: var(--amber); }
+
+.quality-pick-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.quality-opt {
+  text-align: left;
+  padding: 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  background: var(--bg-page);
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.quality-opt strong { font-size: 12.5px; color: var(--text-primary); }
+.quality-opt span { font-size: 11px; color: var(--text-muted); }
+
+.quality-opt.active {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+}
+
+.honesty-check-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+  font-size: 12.5px;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.quality-stat-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+}
+
+.quality-stat-box {
+  background: var(--bg-page);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 12px;
+  text-align: center;
+}
+
+.quality-stat-box strong {
+  display: block;
+  font-size: 22px;
+  color: var(--text-primary);
+}
+
+.quality-stat-box span {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+@media (max-width: 640px) {
+  .quality-pick-grid,
+  .quality-stat-grid {
+    grid-template-columns: 1fr;
+  }
+  .quick-add-row {
+    flex-direction: column;
+  }
+}

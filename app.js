@@ -718,108 +718,121 @@ function renderAll() {
 }
 
 function renderTasks(tasks) {
+  renderQuickTickBoard();
   const dashToday = document.getElementById('dashboardTodayTasks');
   const dashDeadlines = document.getElementById('dashboardDeadlines');
   const fullList = document.getElementById('fullTaskList');
+  const qualityBox = document.getElementById('weeklyQualitySummary');
 
   dashToday.innerHTML = '';
   dashDeadlines.innerHTML = '';
   fullList.innerHTML = '';
 
   if (tasks.length === 0) {
-    const empty = '<div class="empty-state">Chưa có nhiệm vụ nào. Hãy thêm môn học đầu tiên để bắt đầu theo dõi tiến độ.</div>';
+    const empty = '<div class="empty-state">Chưa có nhiệm vụ nào. Bấm 1 mục gợi ý phía trên để bắt đầu.</div>';
     dashToday.innerHTML = empty;
     dashDeadlines.innerHTML = empty;
     fullList.innerHTML = empty;
+    if (qualityBox) qualityBox.innerHTML = '';
     return;
   }
 
-  tasks.forEach((task, idx) => {
-    const accent = `accent-${idx % 4}`;
+  const checkSvg = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>';
+  const openTasks = tasks.filter(t => t.status !== 'done');
+  const easiestOpen = openTasks.slice().sort((a, b) => {
+    const da = a.deadline || '9999-12-31';
+    const db = b.deadline || '9999-12-31';
+    if (da !== db) return da.localeCompare(db);
+    return (Number(a.xp) || 0) - (Number(b.xp) || 0);
+  })[0];
+
+  const isCalmFocus = calmMode === 'one' && Boolean(easiestOpen);
+  const visibleTasks = isCalmFocus ? [easiestOpen] : tasks;
+
+  if (isCalmFocus && openTasks.length > 1) {
+    const noteHtml = `<div class="calm-hint-banner">Đang thu gọn — chỉ hiện 1 việc nhẹ nhất (còn ${openTasks.length - 1} việc khác đang chờ).</div>`;
+    dashToday.insertAdjacentHTML('beforeend', noteHtml);
+    fullList.insertAdjacentHTML('beforeend', noteHtml);
+  }
+
+  visibleTasks.forEach((task, idx) => {
     const safeSubj = escapeHtml(task.subject);
     const safeTitle = escapeHtml(task.title);
     const safeDate = escapeHtml(task.deadline);
+    const q = parseQualityFromNote(task);
+    const isDone = task.status === 'done';
+    const isLegacyMissed = task.status === 'missed';
 
-    const pillClass = task.status === 'done' ? 'done' : task.status === 'missed' ? 'missed' : 'pending';
-    const pillText =
-      task.status === 'done'
-        ? 'Hoàn thành'
-        : task.status === 'missed'
-        ? 'Trễ hạn'
-        : `+${task.xp} XP`;
-
+    const qualityBadge = isDone && q.label
+      ? `<span class="quality-pill ${q.badgeClass}">${escapeHtml(q.label)}</span>`
+      : isLegacyMissed
+      ? '<span class="quality-pill review">Chờ làm lại</span>'
+      : '';
     const viewBtn = task.proof_url
       ? `<button type="button" class="btn-chip view-proof" onclick="openImageViewer(${task.id})">Xem ảnh</button>`
       : '';
+    const tickAction = isDone
+      ? `onclick="undoTickTask(${task.id})" title="Bấm để bỏ tick" aria-label="Bỏ đánh dấu hoàn thành"`
+      : `onclick="openProofModal(${task.id})" title="Đánh dấu hoàn thành" aria-label="Đánh dấu hoàn thành"`;
 
-    // Dashboard Today (tối đa 5 mục gần nhất)
+    const buildTickCard = showFullActions => {
+      const card = document.createElement('div');
+      card.className = `task-card tick-card accent-${idx % 4}${isDone ? ' is-done' : ''}`;
+      card.innerHTML = `
+        <button type="button" class="tick-btn${isDone ? ' checked' : ''}" ${tickAction}>
+          ${isDone ? checkSvg : ''}
+        </button>
+        <div class="task-meta" style="flex:1;">
+          <div class="task-subject-row">
+            <span class="subject-tag">${safeSubj}</span>
+            <span class="xp-tag">${showFullActions ? `Hạn: ${safeDate} • ` : ''}+${task.xp} XP</span>
+            ${qualityBadge}
+          </div>
+          <h4>${safeTitle}</h4>
+          ${q.cleanNote ? `<p>Kết quả: ${escapeHtml(q.cleanNote)}</p>` : ''}
+        </div>
+        <div class="task-actions">
+          ${!isDone ? `<button type="button" class="btn-chip" onclick="deferTaskToTomorrow(${task.id})">Dời sang mai</button>` : viewBtn}
+          ${showFullActions ? `<button type="button" class="btn-chip" onclick="openEditTaskModal(${task.id})" title="Sửa nhiệm vụ">Sửa</button>
+          <button type="button" class="btn-chip delete" title="Xóa nhiệm vụ" onclick="deleteTask(${task.id})" aria-label="Xóa nhiệm vụ">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+          </button>` : ''}
+        </div>
+      `;
+      return card;
+    };
+
     if (idx < 5) {
-      const c1 = document.createElement('div');
-      c1.className = `task-card ${accent}`;
-      c1.innerHTML = `
+      dashToday.appendChild(buildTickCard(false));
+      const dCard = document.createElement('div');
+      dCard.className = `task-card accent-${(idx + 1) % 4}`;
+      dCard.innerHTML = `
         <div class="task-meta">
           <div class="task-subject-row">
             <span class="subject-tag">${safeSubj}</span>
-            <span class="xp-tag">+${task.xp} XP</span>
+            ${qualityBadge}
           </div>
           <h4>${safeTitle}</h4>
-        </div>
-        <div class="task-actions">
-          ${
-            task.status === 'pending'
-              ? `<button type="button" class="btn-chip verify" onclick="openProofModal(${task.id})">Nộp bằng chứng</button>
-                 <button type="button" class="btn-chip miss" onclick="missTask(${task.id})">Trễ</button>`
-              : `${viewBtn}<span class="state-pill ${pillClass}">${pillText}</span>`
-          }
+          <p>Hạn dự kiến: ${safeDate}</p>
         </div>
       `;
-      dashToday.appendChild(c1);
-
-      const c2 = document.createElement('div');
-      c2.className = `task-card accent-${(idx + 1) % 4}`;
-      c2.innerHTML = `
-        <div class="task-meta">
-          <div class="task-subject-row">
-            <span class="subject-tag">${safeSubj}</span>
-          </div>
-          <h4>${safeTitle}</h4>
-          <p>Hạn chót: ${safeDate}</p>
-        </div>
-        <div class="task-actions">
-          ${viewBtn}
-          <span class="state-pill ${pillClass}">${pillText}</span>
-        </div>
-      `;
-      dashDeadlines.appendChild(c2);
+      dashDeadlines.appendChild(dCard);
     }
 
-    // Full Task List
-    const cFull = document.createElement('div');
-    cFull.className = `task-card ${accent}`;
-    cFull.innerHTML = `
-      <div class="task-meta">
-        <div class="task-subject-row">
-          <span class="subject-tag">${safeSubj}</span>
-          <span class="xp-tag">Hạn: ${safeDate} • +${task.xp} XP</span>
-        </div>
-        <h4>${safeTitle}</h4>
-        ${task.proof_note ? `<p>Ghi chú: ${escapeHtml(task.proof_note)}</p>` : ''}
-      </div>
-      <div class="task-actions">
-        ${
-          task.status === 'pending'
-            ? `<button type="button" class="btn-chip verify" onclick="openProofModal(${task.id})">Nộp bằng chứng</button>
-               <button type="button" class="btn-chip miss" onclick="missTask(${task.id})">Bỏ lỡ</button>`
-            : `${viewBtn}<span class="state-pill ${pillClass}">${pillText}</span>`
-        }
-        <button type="button" class="btn-chip" onclick="openEditTaskModal(${task.id})" title="Sửa nhiệm vụ">Sửa</button>
-        <button type="button" class="btn-chip delete" title="Xóa nhiệm vụ" onclick="deleteTask(${task.id})" aria-label="Xóa nhiệm vụ">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
-        </button>
-      </div>
-    `;
-    fullList.appendChild(cFull);
+    fullList.appendChild(buildTickCard(true));
   });
+
+  if (qualityBox) {
+    const doneTasks = tasks.filter(t => t.status === 'done');
+    const verifiedCount = doneTasks.filter(t => Boolean(t.proof_url)).length;
+    const goodDeepCount = doneTasks.filter(t => !t.proof_url && ['good', 'deep'].includes(parseQualityFromNote(t).key)).length;
+    const partialReviewCount = doneTasks.filter(t => !t.proof_url && ['partial', 'review'].includes(parseQualityFromNote(t).key)).length;
+    qualityBox.innerHTML = `
+      <div class="quality-stat-box"><strong>${verifiedCount}</strong><span>Có ảnh xác minh</span></div>
+      <div class="quality-stat-box"><strong>${goodDeepCount}</strong><span>Hoàn thành tốt / Làm sâu</span></div>
+      <div class="quality-stat-box"><strong>${partialReviewCount}</strong><span>Một phần / Cần xem lại</span></div>
+    `;
+  }
 }
 
 // ================= NỘP & XEM ẢNH BẰNG CHỨNG =================
@@ -829,6 +842,13 @@ window.openProofModal = function (taskId) {
   appState.pendingProofTaskId = taskId;
   document.getElementById('proofTaskTitle').textContent = `${task.subject} — ${task.title}`;
   document.getElementById('proofUploadForm').reset();
+  document.getElementById('proofQualityInput').value = 'good';
+  document.querySelectorAll('#proofQualityGroup .quality-opt').forEach(b => {
+    b.classList.toggle('active', b.dataset.quality === 'good');
+  });
+  const honestBox = document.getElementById('proofHonestCheck');
+  if (honestBox) honestBox.checked = true;
+  document.getElementById('proofPhotoDetails')?.removeAttribute('open');
   document.getElementById('proofPreviewImg').classList.add('hidden');
   document.getElementById('uploadPlaceholder').classList.remove('hidden');
   showInlineAlert('proofError', '');
@@ -847,6 +867,7 @@ document.getElementById('proofFileInput').addEventListener('change', e => {
   const file = e.target.files[0];
   if (!file) return;
   if (file.size > 5 * 1024 * 1024) {
+    e.target.value = '';
     showInlineAlert('proofError', 'Dung lượng ảnh vượt quá 5MB. Vui lòng chọn ảnh nhẹ hơn.');
     return;
   }
@@ -887,68 +908,89 @@ document.getElementById('proofUploadForm').addEventListener('submit', async e =>
   const taskId = appState.pendingProofTaskId;
   const task = appState.tasks.find(t => t.id === taskId);
   const file = document.getElementById('proofFileInput').files[0];
-  const note = document.getElementById('proofNoteInput').value.trim();
+  const rawNote = document.getElementById('proofNoteInput').value.trim();
+  const quality = document.getElementById('proofQualityInput').value || 'good';
+  const honest = document.getElementById('proofHonestCheck')?.checked ?? true;
   const submitBtn = document.getElementById('submitProofBtn');
 
-  if (!task || !file) {
-    showInlineAlert('proofError', 'Vui lòng chọn ảnh bằng chứng trước khi xác nhận.');
+  if (!task || !rawNote) {
+    showInlineAlert('proofError', 'Hãy ghi ngắn 1 câu kết quả cụ thể bạn vừa làm được nhé.');
     return;
   }
 
   submitBtn.disabled = true;
-  submitBtn.textContent = 'Đang tải lên...';
+  submitBtn.textContent = 'Đang lưu...';
   showInlineAlert('proofError', '');
 
   try {
-    let proofUrl = '';
+    let qualityTag = '[Hoàn thành tốt]';
+    let earnedXp = Number(task.xp) || 0;
+
+    if (!honest) {
+      qualityTag = '[Cần xem lại]';
+      earnedXp = Math.round(earnedXp * 0.6);
+    } else if (quality === 'partial') {
+      qualityTag = '[Đạt một phần]';
+      earnedXp = Math.round(earnedXp * 0.6);
+    } else if (quality === 'deep') {
+      qualityTag = '[Làm sâu]';
+      earnedXp += 10;
+    }
+
+    const fullNote = `${qualityTag} ${rawNote}`;
+    let proofUrl = null;
+
+    if (file) {
+      earnedXp += 15;
+      if (appState.mode === 'remote') {
+        const ext = (file.name.split('.').pop() || 'jpg').toLowerCase();
+        const filePath = `${appState.userId}/task_${taskId}_${Date.now()}.${ext}`;
+        const bucket = CFG.STORAGE_BUCKET || 'task-proofs';
+        const { error: uploadErr } = await backend.storage
+          .from(bucket)
+          .upload(filePath, file, { upsert: true });
+        if (uploadErr) throw uploadErr;
+        const { data: pub } = backend.storage.from(bucket).getPublicUrl(filePath);
+        proofUrl = pub.publicUrl;
+      } else {
+        proofUrl = await compressImageToDataURL(file);
+      }
+    }
 
     if (appState.mode === 'remote') {
-      const ext = (file.name.split('.').pop() || 'jpg').toLowerCase();
-      const filePath = `${appState.userId}/task_${taskId}_${Date.now()}.${ext}`;
-      const bucket = CFG.STORAGE_BUCKET || 'task-proofs';
-
-      const { error: uploadErr } = await backend.storage
-        .from(bucket)
-        .upload(filePath, file, { upsert: true });
-      if (uploadErr) throw uploadErr;
-
-      const { data: pub } = backend.storage.from(bucket).getPublicUrl(filePath);
-      proofUrl = pub.publicUrl;
-
       const { error: updErr } = await backend
         .from('tasks')
-        .update({ status: 'done', proof_url: proofUrl, proof_note: note })
+        .update({ status: 'done', proof_url: proofUrl, proof_note: fullNote })
         .eq('id', taskId)
         .eq('user_id', appState.userId);
       if (updErr) throw updErr;
-    } else {
-      proofUrl = await compressImageToDataURL(file);
     }
 
     task.status = 'done';
     task.proof_url = proofUrl;
-    task.proof_note = note;
-    appState.profile.xp += task.xp;
+    task.proof_note = fullNote;
+    appState.profile.xp = (appState.profile.xp || 0) + earnedXp;
 
     await syncProfileStats();
     closeProofModal();
     await runAutoEndOfDayCheck();
     renderAll();
-    showToast(`Đã lưu bằng chứng hoàn thành và cộng +${task.xp} XP.`, 'success');
+    showToast(`Đã tick hoàn thành (+${earnedXp} XP)${file ? ' kèm xác minh ảnh!' : '.'}`, 'success');
   } catch (err) {
-    showInlineAlert('proofError', 'Không thể tải ảnh lên lúc này. Vui lòng thử lại.');
+    showInlineAlert('proofError', 'Chưa thể lưu lúc này. Vui lòng thử lại.');
   } finally {
     submitBtn.disabled = false;
-    submitBtn.textContent = 'Xác nhận & Nhận XP';
+    submitBtn.textContent = 'Lưu & Hoàn thành';
   }
 });
 
 window.openImageViewer = function (taskId) {
   const task = appState.tasks.find(t => t.id === taskId);
   if (!task || !task.proof_url) return;
+  const q = parseQualityFromNote(task);
   document.getElementById('viewerTitle').textContent = `Bằng chứng — ${task.subject}`;
   document.getElementById('viewerImg').src = task.proof_url;
-  document.getElementById('viewerNote').textContent = task.proof_note || task.title;
+  document.getElementById('viewerNote').textContent = q.cleanNote ? `${q.label}: ${q.cleanNote}` : task.title;
   document.getElementById('imageViewerModal').classList.remove('hidden');
 };
 
@@ -1431,7 +1473,7 @@ function renderStudyMatches(currentProfile, m) {
     if (index === 0) {
       document.getElementById('smartTipText').innerHTML = `Bạn và <strong>${escapeHtml(peer.fullname)}</strong> ${
         shared.length > 0 ? `đều đang học <strong>${escapeHtml(shared[0])}</strong>` : 'có nhịp độ học tập tương đồng'
-      }. Kết nối để cùng nhắc bài và duy trì chuỗi.`;
+      }. Kết nối để đồng hành giữ nhịp học tập.`;
     }
     const card = document.createElement('div');
     card.className = 'match-card';
@@ -1491,7 +1533,7 @@ function renderWeeklySummary(tasks) {
     bySubject[t.subject].total += 1;
     if (t.status === 'done') {
       bySubject[t.subject].done += 1;
-      bySubject[t.subject].xpDelta += t.xp;
+      bySubject[t.subject].xpDelta += getEarnedXpForTask(t);
     } else if (t.status === 'missed') {
       bySubject[t.subject].missed += 1;
       bySubject[t.subject].xpDelta -= 30;
@@ -1698,30 +1740,8 @@ async function bootstrap() {
 async function runAutoEndOfDayCheck() {
   if (!appState.profile) return;
   const today = getLocalDateStr();
-  let missedCount = 0;
-
-  for (const task of appState.tasks) {
-    if (task.status === 'pending' && task.deadline && task.deadline < today) {
-      task.status = 'missed';
-      task.late_count = (task.late_count || 0) + 1;
-      appState.profile.xp = Math.max(0, (appState.profile.xp || 0) - 30);
-      missedCount += 1;
-      if (appState.mode === 'remote') {
-        await backend
-          .from('tasks')
-          .update({ status: 'missed', late_count: task.late_count })
-          .eq('id', task.id)
-          .eq('user_id', appState.userId);
-      }
-    }
-  }
-
-  if (missedCount > 0) {
-    appState.profile.streak = Math.max(0, (appState.profile.streak || 0) - 1);
-    document.getElementById('penaltyAlertBadge')?.classList.remove('hidden');
-    await syncProfileStats();
-    showToast(`Tự động ghi nhận ${missedCount} nhiệm vụ quá hạn (-${missedCount * 30} XP).`, 'error');
-  }
+  const deferredNeeded = appState.tasks.some(t => t.status === 'pending' && t.deadline && t.deadline < today);
+  document.getElementById('penaltyAlertBadge')?.classList.toggle('hidden', !deferredNeeded);
 
   const todayTasks = appState.tasks.filter(t => t.deadline === today);
   const allTodayDone = todayTasks.length > 0 && todayTasks.every(t => t.status === 'done');
@@ -1737,9 +1757,9 @@ async function runAutoEndOfDayCheck() {
     if (updatedState.isFinished) {
       statusEl.textContent = 'Chúc mừng bạn đã hoàn thành trọn vẹn thử thách 21 ngày!';
     } else if (updatedState.checkedInToday) {
-      statusEl.textContent = 'Hôm nay đã chốt điểm danh tự động. Ngày kế tiếp sẽ mở vào 00:00.';
+      statusEl.textContent = 'Hôm nay đã hoàn tất điểm danh. Ngày mới sẽ tự mở lúc 00:00.';
     } else {
-      statusEl.textContent = 'Hệ thống tự ghi nhận bài quá hạn, tự chốt điểm danh khi xong hết bài hôm nay.';
+      statusEl.textContent = 'Việc chưa xong hôm nay có thể bấm "Dời sang mai", không bị trừ điểm.';
     }
   }
 }
@@ -2387,5 +2407,217 @@ function renderRecentFeedbacks() {
     listEl.appendChild(card);
   });
 }
+
+// ================= V7: TICK NHANH, CHẤT LƯỢNG & GỠ NGỢP =================
+const DEFAULT_SUBJECT_CHIPS = ['Giải tích 1', 'Tiếng Anh', 'Lập trình', 'Tự học'];
+const PRESET_TASKS = [
+  { subject: 'Giải tích 1', title: 'Làm xong 5 bài tập ngắn', xp: 30 },
+  { subject: 'Tiếng Anh', title: 'Ôn 15 từ vựng mới', xp: 20 },
+  { subject: 'Lập trình', title: 'Hoàn thành 1 hàm / 1 bài code', xp: 40 },
+  { subject: 'Tự học', title: 'Đọc & tóm tắt 5 trang giáo trình', xp: 25 },
+  { subject: 'Tự học', title: 'Xem lại phần bài còn vướng', xp: 25 }
+];
+
+const BLOCK_REASON_TIPS = {
+  big: 'Cắt đôi mục tiêu ngay lúc này: chỉ chọn làm 1 ý đầu hoặc 2 câu đầu, xong rồi tick mức "Đạt một phần".',
+  unclear: 'Viết ra đúng 1 hành động cụ thể nhìn thấy được (mở trang nào, giải câu số mấy) vào ô thêm nhanh.',
+  perfect: 'Cho phép bản nháp đầu tiên được sai. Làm xong bản chưa đẹp vẫn tốt hơn để trống cả ngày.',
+  tired: 'Bật chế độ "Hơi ngợp (chỉ 1 việc)", làm nhẹ 1 mục rồi nghỉ. Các mục còn lại bấm "Dời sang mai".'
+};
+
+let calmMode = 'all';
+
+function parseQualityFromNote(task) {
+  const note = (task.proof_note || '').trim();
+  let key = 'good';
+  let label = 'Hoàn thành tốt';
+  let cleanNote = note;
+
+  if (note.startsWith('[Cần xem lại]')) {
+    key = 'review';
+    label = 'Cần xem lại';
+    cleanNote = note.slice('[Cần xem lại]'.length).trim();
+  } else if (note.startsWith('[Làm sâu]')) {
+    key = 'deep';
+    label = 'Làm sâu';
+    cleanNote = note.slice('[Làm sâu]'.length).trim();
+  } else if (note.startsWith('[Đạt một phần]')) {
+    key = 'partial';
+    label = 'Đạt một phần';
+    cleanNote = note.slice('[Đạt một phần]'.length).trim();
+  } else if (note.startsWith('[Hoàn thành tốt]')) {
+    key = 'good';
+    label = 'Hoàn thành tốt';
+    cleanNote = note.slice('[Hoàn thành tốt]'.length).trim();
+  }
+
+  if (task.status !== 'done') {
+    return { key: 'none', label: '', badgeClass: '', cleanNote };
+  }
+  return {
+    key,
+    label: task.proof_url ? `${label} • Có ảnh` : label,
+    badgeClass: task.proof_url ? 'verified' : key,
+    cleanNote
+  };
+}
+
+function getEarnedXpForTask(task) {
+  if (task.status !== 'done') return 0;
+  const note = (task.proof_note || '').trim();
+  let base = Number(task.xp) || 0;
+  if (note.startsWith('[Đạt một phần]') || note.startsWith('[Cần xem lại]')) {
+    base = Math.round(base * 0.6);
+  } else if (note.startsWith('[Làm sâu]')) {
+    base += 10;
+  }
+  if (task.proof_url) base += 15;
+  return base;
+}
+
+function renderQuickTickBoard() {
+  const subjWrap = document.getElementById('quickSubjectChips');
+  const presetWrap = document.getElementById('quickPresetGrid');
+  const hiddenSubj = document.getElementById('quickSelectedSubject');
+  if (!subjWrap || !presetWrap || !hiddenSubj) return;
+
+  const userSubjects = [...new Set(appState.tasks.map(t => t.subject).filter(Boolean))];
+  const chips = [...new Set([...userSubjects, ...DEFAULT_SUBJECT_CHIPS])];
+  if (!chips.includes(hiddenSubj.value)) hiddenSubj.value = chips[0];
+
+  subjWrap.innerHTML = '';
+  chips.forEach(subj => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `pick-chip${hiddenSubj.value === subj ? ' active' : ''}`;
+    btn.textContent = subj;
+    btn.addEventListener('click', () => {
+      hiddenSubj.value = subj;
+      subjWrap.querySelectorAll('.pick-chip').forEach(b => b.classList.toggle('active', b === btn));
+    });
+    subjWrap.appendChild(btn);
+  });
+
+  presetWrap.innerHTML = '';
+  PRESET_TASKS.forEach(item => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'preset-task-chip';
+    btn.textContent = `+ ${item.subject}: ${item.title}`;
+    btn.addEventListener('click', () => quickAddTask(item.subject, item.title, item.xp));
+    presetWrap.appendChild(btn);
+  });
+}
+
+async function quickAddTask(subject, title, xp = 30) {
+  const deadline = getLocalDateStr();
+  if (appState.mode === 'remote') {
+    const { data, error } = await backend
+      .from('tasks')
+      .insert({ user_id: appState.userId, subject, title, deadline, xp, status: 'pending', late_count: 0 })
+      .select()
+      .single();
+    if (error) {
+      showToast('Chưa thể thêm nhiệm vụ lúc này.', 'error');
+      return;
+    }
+    appState.tasks.unshift(data);
+  } else {
+    appState.tasks.unshift({
+      id: Date.now(), subject, title, deadline, xp,
+      status: 'pending', late_count: 0, proof_url: null, proof_note: ''
+    });
+  }
+  await syncProfileStats();
+  renderAll();
+  showToast(`Đã thêm "${title}" — xong thì bấm ô vuông để tick.`, 'success');
+}
+
+document.getElementById('quickAddForm')?.addEventListener('submit', async e => {
+  e.preventDefault();
+  const titleEl = document.getElementById('quickTaskTitleInput');
+  const subject = document.getElementById('quickSelectedSubject').value || 'Chung';
+  const title = titleEl.value.trim();
+  if (!title) return;
+  titleEl.value = '';
+  await quickAddTask(subject, title, 30);
+});
+
+document.querySelectorAll('[data-calm-mode]').forEach(btn => {
+  btn.addEventListener('click', () => {
+    calmMode = btn.dataset.calmMode;
+    document.querySelectorAll('[data-calm-mode]').forEach(b => {
+      b.classList.toggle('active', b.dataset.calmMode === calmMode);
+    });
+    document.getElementById('blockedHelperBox')?.classList.toggle('hidden', calmMode !== 'blocked');
+    renderTasks(appState.tasks);
+  });
+});
+
+document.querySelectorAll('.reason-chip').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.reason-chip').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    const el = document.getElementById('blockedSuggestionText');
+    if (el) el.textContent = BLOCK_REASON_TIPS[btn.dataset.reason] || '';
+  });
+});
+
+window.deferTaskToTomorrow = async function (taskId) {
+  const task = appState.tasks.find(t => t.id === taskId);
+  if (!task || task.status === 'done') return;
+  const tomorrow = getOffsetDateStr(1);
+  if (appState.mode === 'remote') {
+    const { error } = await backend
+      .from('tasks')
+      .update({ status: 'pending', deadline: tomorrow })
+      .eq('id', task.id)
+      .eq('user_id', appState.userId);
+    if (error) {
+      showToast('Chưa thể dời lịch lúc này.', 'error');
+      return;
+    }
+  }
+  task.status = 'pending';
+  task.deadline = tomorrow;
+  await syncProfileStats();
+  renderAll();
+  showToast('Đã dời sang ngày mai — không trừ điểm.');
+};
+
+window.undoTickTask = async function (taskId) {
+  const task = appState.tasks.find(t => t.id === taskId);
+  if (!task || task.status !== 'done') return;
+  if (!confirm('Chuyển nhiệm vụ này về chưa xong và hoàn lại điểm XP vừa cộng?')) return;
+
+  const refund = getEarnedXpForTask(task);
+  if (appState.mode === 'remote') {
+    const { error } = await backend
+      .from('tasks')
+      .update({ status: 'pending', proof_url: null, proof_note: '' })
+      .eq('id', task.id)
+      .eq('user_id', appState.userId);
+    if (error) {
+      showToast('Chưa thể hoàn tác lúc này.', 'error');
+      return;
+    }
+  }
+
+  task.status = 'pending';
+  task.proof_url = null;
+  task.proof_note = '';
+  appState.profile.xp = Math.max(0, (appState.profile.xp || 0) - refund);
+  await syncProfileStats();
+  renderAll();
+  showToast(`Đã bỏ tick nhiệm vụ (-${refund} XP).`);
+};
+
+document.querySelectorAll('#proofQualityGroup .quality-opt').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('#proofQualityGroup .quality-opt').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    document.getElementById('proofQualityInput').value = btn.dataset.quality;
+  });
+});
 
 bootstrap();
