@@ -182,6 +182,14 @@
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-3 3"/></svg>
             <span>Báo cáo tuần</span>
           </button>
+          <button type="button" class="nav-item" data-view="schedule">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+            <span>Lịch học & Đồng hồ</span>
+          </button>
+          <button type="button" class="nav-item" data-view="messages">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+            <span>Nhắn tin & Bạn bè</span>
+          </button>
           <button type="button" class="nav-item" data-view="feedback">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
             <span>Đánh giá & Góp ý</span>
@@ -193,10 +201,9 @@
         <div class="discipline-box">
           <div class="discipline-head">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
-            <span>Tổng kết cuối ngày</span>
+            <span>Theo dõi tự động</span>
           </div>
-          <p>Hoàn thành toàn bộ bài kèm bằng chứng để chốt điểm danh hôm nay (mỗi ngày 1 lần). Bỏ lỡ bị trừ 30 XP.</p>
-          <button type="button" id="simulateDayBtn" class="btn-sidebar-action">Kiểm tra cuối ngày</button>
+          <p id="autoDayStatusText">Hệ thống tự ghi nhận bài quá hạn, tự chốt điểm danh khi hoàn thành hết bài hôm nay và mở ngày mới lúc 00:00.</p>
         </div>
 
         <button type="button" id="logoutBtn" class="nav-item nav-logout">
@@ -376,8 +383,14 @@
         </form>
 
         <div class="section-bar" style="margin-top: 24px;">
+          <h2>Môn học đang theo dõi</h2>
+          <span class="section-sub">Đổi tên hoặc hủy toàn bộ môn học</span>
+        </div>
+        <div id="subjectManagerList" class="subject-chip-list"></div>
+
+        <div class="section-bar" style="margin-top: 24px;">
           <h2>Danh sách nhiệm vụ</h2>
-          <span class="section-sub">Chọn "Nộp bằng chứng" để tải ảnh xác thực</span>
+          <span class="section-sub">Chọn "Nộp bằng chứng" để tải ảnh xác thực hoặc "Sửa" để cập nhật</span>
         </div>
         <div id="fullTaskList" class="task-list"></div>
       </section>
@@ -472,6 +485,9 @@
             <option value="same-count">Cùng số lượng môn</option>
             <option value="same-late">Cùng môn hay trễ hạn</option>
           </select>
+        </div>
+        <div class="search-bar-row">
+          <input type="search" id="buddySearchInput" class="search-input" placeholder="Tìm bạn học theo họ tên, @username hoặc tên môn học..." aria-label="Tìm kiếm bạn học" />
         </div>
         <div id="studyMatchGrid" class="match-grid"></div>
       </section>
@@ -582,6 +598,130 @@
                 <span>Đội ngũ tổng hợp đề xuất hàng tuần để tối ưu thuật toán ghép cặp.</span>
               </div>
             </div>
+          </div>
+        </div>
+
+        <div class="surface-card" style="margin-top: 20px;">
+          <div class="section-bar" style="margin-top: 0;">
+            <h2>Đánh giá & Góp ý gần đây</h2>
+            <span id="avgRatingBadge" class="rank-pill">Chưa có đánh giá</span>
+          </div>
+          <div id="recentFeedbackList" class="task-list"></div>
+        </div>
+      </section>
+
+      <!-- VIEW 7: LỊCH HỌC & ĐỒNG HỒ -->
+      <section id="view-schedule" class="view-section hidden">
+        <div class="page-head">
+          <h1>Lịch học & Đồng hồ tập trung</h1>
+          <p>Đếm ngược phiên học, theo dõi hạn bài tập theo lịch tháng và đặt khung giờ học tập mỗi ngày.</p>
+        </div>
+
+        <div class="schedule-top-grid">
+          <div class="surface-card timer-card">
+            <div class="timer-presets" role="group" aria-label="Chọn thời lượng tập trung">
+              <button type="button" class="preset-btn" data-minutes="5" data-mode="focus">5 phút</button>
+              <button type="button" class="preset-btn active" data-minutes="25" data-mode="focus">25 phút</button>
+              <button type="button" class="preset-btn" data-minutes="50" data-mode="focus">50 phút</button>
+              <button type="button" class="preset-btn" data-minutes="15" data-mode="break">Nghỉ 15p</button>
+            </div>
+            <div class="timer-display" id="focusTimerDisplay">25:00</div>
+            <div class="timer-progress-track">
+              <div id="focusTimerProgress" class="timer-progress-fill" style="width: 100%;"></div>
+            </div>
+            <p class="timer-status" id="focusTimerStatus">Sẵn sàng bắt đầu phiên tập trung (+10 XP khi hoàn thành)</p>
+            <div class="timer-custom-row">
+              <input type="number" id="customMinutesInput" min="1" max="180" value="25" aria-label="Số phút tùy chỉnh" />
+              <button type="button" id="applyCustomTimerBtn" class="btn btn-outline btn-sm">Đặt phút</button>
+            </div>
+            <div class="timer-actions">
+              <button type="button" id="timerStartPauseBtn" class="btn btn-primary">Bắt đầu</button>
+              <button type="button" id="timerResetBtn" class="btn btn-outline">Đặt lại</button>
+            </div>
+            <div class="midnight-box">
+              <span>Đếm ngược đến 00:00 (mở khóa ngày mới)</span>
+              <strong id="scheduleMidnightCountdown">--:--:--</strong>
+            </div>
+          </div>
+
+          <div class="surface-card">
+            <div class="calendar-head">
+              <button type="button" id="calPrevMonthBtn" class="btn btn-outline btn-sm" aria-label="Tháng trước">&larr;</button>
+              <h3 id="calendarMonthLabel">Tháng --/----</h3>
+              <button type="button" id="calNextMonthBtn" class="btn btn-outline btn-sm" aria-label="Tháng sau">&rarr;</button>
+            </div>
+            <div class="calendar-weekdays">
+              <span>T2</span><span>T3</span><span>T4</span><span>T5</span><span>T6</span><span>T7</span><span>CN</span>
+            </div>
+            <div id="calendarDaysGrid" class="calendar-days-grid"></div>
+            <div class="calendar-legend">
+              <span><i class="cal-dot"></i> Hạn nhiệm vụ</span>
+              <span><i class="cal-dot sched"></i> Ca học đã đặt</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="surface-card" style="margin-top: 20px;">
+          <div class="section-bar" style="margin-top: 0;">
+            <h2 id="selectedDateTitle">Khung giờ ngày hôm nay</h2>
+            <span class="section-sub">Xem hạn bài tập và quản lý ca học trong ngày</span>
+          </div>
+          <form id="addScheduleForm" class="form-grid" style="margin-bottom: 18px;">
+            <div class="form-group">
+              <label for="schedStartInput">Giờ bắt đầu</label>
+              <input type="time" id="schedStartInput" value="19:30" required />
+            </div>
+            <div class="form-group">
+              <label for="schedEndInput">Giờ kết thúc</label>
+              <input type="time" id="schedEndInput" value="20:30" required />
+            </div>
+            <div class="form-group">
+              <label for="schedSubjectInput">Môn học</label>
+              <input type="text" id="schedSubjectInput" placeholder="Ví dụ: Giải tích 1" required />
+            </div>
+            <div class="form-group">
+              <label for="schedNoteInput">Ghi chú ngắn</label>
+              <input type="text" id="schedNoteInput" placeholder="Ví dụ: Hoàn thành 10 bài chương 2" />
+            </div>
+            <div class="form-actions full-span">
+              <button type="submit" class="btn btn-primary btn-sm">Thêm khung giờ</button>
+            </div>
+          </form>
+          <div id="scheduleDayDeadlines" style="margin-bottom: 14px;"></div>
+          <div id="scheduleDayItems" class="task-list"></div>
+        </div>
+      </section>
+
+      <!-- VIEW 8: NHẮN TIN & BẠN BÈ -->
+      <section id="view-messages" class="view-section hidden">
+        <div class="page-head">
+          <h1>Nhắn tin & Bạn bè</h1>
+          <p>Trao đổi bài tập, nhắc lịch học và đồng hành cùng bạn bè trong cộng đồng.</p>
+        </div>
+
+        <div class="chat-shell surface-card no-pad">
+          <aside class="chat-sidebar">
+            <div class="chat-sidebar-search">
+              <input type="search" id="chatFriendSearchInput" class="search-input" placeholder="Tìm bạn theo tên hoặc @username..." aria-label="Tìm bạn để nhắn tin" />
+            </div>
+            <div id="chatFriendList" class="chat-friend-list"></div>
+          </aside>
+
+          <div class="chat-main">
+            <div class="chat-header">
+              <div>
+                <h3 id="chatActiveName">Chọn một người bạn</h3>
+                <p id="chatActiveMeta" class="section-sub">Nhấn vào tên bên trái để bắt đầu trò chuyện.</p>
+              </div>
+              <button type="button" id="chatRefreshBtn" class="btn btn-outline btn-sm hidden">Làm mới</button>
+            </div>
+            <div id="chatMessagesBox" class="chat-messages">
+              <div class="empty-state">Chọn một học viên bên trái để xem lịch sử trò chuyện.</div>
+            </div>
+            <form id="chatSendForm" class="chat-input-bar">
+              <input type="text" id="chatMessageInput" placeholder="Nhập tin nhắn..." disabled autocomplete="off" />
+              <button type="submit" id="chatSendBtn" class="btn btn-primary btn-sm" disabled>Gửi</button>
+            </form>
           </div>
         </div>
       </section>
@@ -703,6 +843,66 @@
       <div class="viewer-frame">
         <img id="viewerImg" class="viewer-full-img" alt="Ảnh bằng chứng" />
       </div>
+    </div>
+  </div>
+
+  <!-- ================= MODAL ĐỔI TÊN MÔN HỌC ================= -->
+  <div id="editSubjectModal" class="modal-overlay hidden">
+    <div class="modal-card">
+      <div class="modal-header">
+        <div>
+          <h3>Đổi tên môn học</h3>
+          <p id="editSubjectOldLabel" class="modal-subtitle"></p>
+        </div>
+        <button type="button" id="closeEditSubjectModal" class="modal-close" aria-label="Đóng">&times;</button>
+      </div>
+      <form id="editSubjectForm">
+        <div class="form-group">
+          <label for="editSubjectNewInput">Tên môn học mới</label>
+          <input type="text" id="editSubjectNewInput" required />
+        </div>
+        <div class="modal-actions">
+          <button type="button" id="cancelEditSubjectBtn" class="btn btn-outline">Hủy</button>
+          <button type="submit" class="btn btn-primary">Lưu tên mới</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ================= MODAL SỬA NHIỆM VỤ ================= -->
+  <div id="editTaskModal" class="modal-overlay hidden">
+    <div class="modal-card">
+      <div class="modal-header">
+        <div>
+          <h3>Sửa nhiệm vụ</h3>
+          <p class="modal-subtitle">Cập nhật thông tin môn học, nội dung hoặc hạn chót.</p>
+        </div>
+        <button type="button" id="closeEditTaskModal" class="modal-close" aria-label="Đóng">&times;</button>
+      </div>
+      <form id="editTaskForm">
+        <div class="form-group">
+          <label for="editTaskSubjectInput">Môn học</label>
+          <input type="text" id="editTaskSubjectInput" required />
+        </div>
+        <div class="form-group" style="margin-top: 12px;">
+          <label for="editTaskTitleInput">Nội dung nhiệm vụ</label>
+          <input type="text" id="editTaskTitleInput" required />
+        </div>
+        <div class="form-grid" style="margin-top: 12px; gap: 12px;">
+          <div class="form-group">
+            <label for="editTaskDeadlineInput">Hạn chót</label>
+            <input type="date" id="editTaskDeadlineInput" required />
+          </div>
+          <div class="form-group">
+            <label for="editTaskXpInput">Điểm thưởng (XP)</label>
+            <input type="number" id="editTaskXpInput" min="5" max="200" required />
+          </div>
+        </div>
+        <div class="modal-actions">
+          <button type="button" id="cancelEditTaskBtn" class="btn btn-outline">Hủy</button>
+          <button type="submit" class="btn btn-primary">Cập nhật</button>
+        </div>
+      </form>
     </div>
   </div>
 

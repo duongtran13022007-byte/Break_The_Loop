@@ -55,6 +55,13 @@ const RATING_LABELS = {
   5: 'Rất hài lòng — 5/5'
 };
 
+const FEATURE_LABELS = {
+  proof: 'Xác thực ảnh bằng chứng',
+  streak: 'Chuỗi kỷ luật 21 ngày',
+  match: 'Ghép cặp học tập',
+  leaderboard: 'Bảng xếp hạng thi đua'
+};
+
 let appState = {
   mode: hasRemoteBackend ? 'remote' : 'local',
   userId: null,
@@ -599,6 +606,17 @@ document.getElementById('logoutBtn').addEventListener('click', async () => {
     await backend.auth.signOut();
   }
   localStorage.removeItem(STORAGE_LOCAL_USER);
+  if (window.__chatChannel && backend) {
+    try { backend.removeChannel(window.__chatChannel); } catch {}
+    window.__chatChannel = null;
+  }
+  if (typeof timerInterval !== 'undefined' && timerInterval) {
+    clearInterval(timerInterval);
+    timerInterval = null;
+  }
+  activeChatPeer = null;
+  chatMessages = [];
+  schedulesList = [];
   appState.userId = null;
   appState.profile = null;
   appState.tasks = [];
@@ -688,11 +706,15 @@ function renderAll() {
   lateEl.parentElement.classList.toggle('has-late', m.maxLate > 0);
 
   renderTasks(tasks);
+  renderSubjectManager();
   render21Days(profile);
   renderWeeklyStreakTracker(profile);
   renderLeaderboard(profile);
   renderStudyMatches(profile, m);
   renderWeeklySummary(tasks);
+  renderCalendarAndSchedules();
+  renderChatFriendList();
+  renderRecentFeedbacks();
 }
 
 function renderTasks(tasks) {
@@ -790,6 +812,7 @@ function renderTasks(tasks) {
                <button type="button" class="btn-chip miss" onclick="missTask(${task.id})">Bỏ lỡ</button>`
             : `${viewBtn}<span class="state-pill ${pillClass}">${pillText}</span>`
         }
+        <button type="button" class="btn-chip" onclick="openEditTaskModal(${task.id})" title="Sửa nhiệm vụ">Sửa</button>
         <button type="button" class="btn-chip delete" title="Xóa nhiệm vụ" onclick="deleteTask(${task.id})" aria-label="Xóa nhiệm vụ">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
         </button>
@@ -909,6 +932,7 @@ document.getElementById('proofUploadForm').addEventListener('submit', async e =>
 
     await syncProfileStats();
     closeProofModal();
+    await runAutoEndOfDayCheck();
     renderAll();
     showToast(`Đã lưu bằng chứng hoàn thành và cộng +${task.xp} XP.`, 'success');
   } catch (err) {
@@ -1092,18 +1116,7 @@ async function performDailyCheckIn(bonusXp = 15, sourceLabel = 'grid') {
   }
 }
 
-document.getElementById('simulateDayBtn').addEventListener('click', async () => {
-  const hasPending = appState.tasks.some(t => t.status === 'pending');
-  if (hasPending) {
-    appState.profile.xp = Math.max(0, appState.profile.xp - 30);
-    appState.profile.streak = 0;
-    await syncProfileStats();
-    renderAll();
-    showToast('Còn nhiệm vụ chưa nộp bằng chứng: trừ 30 XP và đặt lại chuỗi.', 'error');
-    return;
-  }
-  await performDailyCheckIn(25, 'endday');
-});
+// Đã chuyển sang kiểm tra cuối ngày tự động (runAutoEndOfDayCheck)
 
 function updateCheckinStatusBanner(state) {
   const titleEl = document.getElementById('checkinStatusTitle');
@@ -1238,16 +1251,22 @@ function render21Days(profile) {
 
 function startMidnightWatcher() {
   if (window.__midnightWatcherId) return;
-  window.__midnightWatcherId = setInterval(() => {
+  window.__midnightWatcherId = setInterval(async () => {
     const nowStr = getLocalDateStr();
+    const remainStr = getCountdownToMidnight();
+    const schedCdEl = document.getElementById('scheduleMidnightCountdown');
+    if (schedCdEl) schedCdEl.textContent = remainStr;
+
     if (nowStr !== lastRenderedDateStr) {
       lastRenderedDateStr = nowStr;
+      selectedCalDate = nowStr;
       if (appState.profile) {
         const today = new Date();
         document.getElementById('deadlineInput').value = nowStr;
         document.getElementById('currentDateLabel').textContent = today.toLocaleDateString('vi-VN');
         document.getElementById('heroDateLine').textContent =
           `Kế hoạch học tập • ${today.toLocaleDateString('vi-VN', { weekday: 'long', day: '2-digit', month: '2-digit', year: 'numeric' })}`;
+        await runAutoEndOfDayCheck();
         renderAll();
       }
       return;
@@ -1255,7 +1274,7 @@ function startMidnightWatcher() {
     const countdownEl = document.getElementById('nextDayCountdown');
     const countdownBox = document.getElementById('checkinCountdownBox');
     if (countdownEl && countdownBox && !countdownBox.classList.contains('hidden')) {
-      countdownEl.textContent = getCountdownToMidnight();
+      countdownEl.textContent = remainStr;
     }
   }, 1000);
 }
@@ -1382,6 +1401,7 @@ document.getElementById('refreshLeaderboardBtn').addEventListener('click', async
 
 function renderStudyMatches(currentProfile, m) {
   const filter = document.getElementById('matchFilter').value;
+  const searchQuery = (document.getElementById('buddySearchInput')?.value || '').trim().toLowerCase();
   const mySubjects = m.uniqueSubjects;
   const peers = appState.allProfiles.filter(p => p.id !== currentProfile.id);
   const container = document.getElementById('studyMatchGrid');
@@ -1390,14 +1410,18 @@ function renderStudyMatches(currentProfile, m) {
   const filtered = peers.filter(peer => {
     const pSubj = peer.subjects || [];
     const shared = pSubj.filter(s => mySubjects.includes(s));
-    if (filter === 'shared-subject') return shared.length > 0;
-    if (filter === 'same-count') return pSubj.length === mySubjects.length;
-    if (filter === 'same-late') return peer.most_late_subject === m.mostLateSubject && m.mostLateSubject !== 'Chưa có';
+    if (filter === 'shared-subject' && shared.length === 0) return false;
+    if (filter === 'same-count' && pSubj.length !== mySubjects.length) return false;
+    if (filter === 'same-late' && !(peer.most_late_subject === m.mostLateSubject && m.mostLateSubject !== 'Chưa có')) return false;
+    if (searchQuery) {
+      const hay = `${peer.fullname || ''} ${peer.username || ''} ${pSubj.join(' ')}`.toLowerCase();
+      if (!hay.includes(searchQuery)) return false;
+    }
     return true;
   });
 
   if (filtered.length === 0) {
-    container.innerHTML = '<div class="empty-state full-span">Chưa có học viên nào phù hợp với bộ lọc hiện tại.</div>';
+    container.innerHTML = '<div class="empty-state full-span">Chưa có học viên nào phù hợp với bộ lọc hoặc từ khóa tìm kiếm.</div>';
     return;
   }
 
@@ -1416,7 +1440,7 @@ function renderStudyMatches(currentProfile, m) {
         <div class="match-card-top">
           <div>
             <h4>${escapeHtml(peer.fullname)}</h4>
-            <p>${pSubj.length} môn học • Môn cần chú ý: ${escapeHtml(peer.most_late_subject || 'Chưa có')}</p>
+            <p>@${escapeHtml(peer.username || 'hocvien')} • ${pSubj.length} môn • Cần chú ý: ${escapeHtml(peer.most_late_subject || 'Chưa có')}</p>
           </div>
           <span class="match-rate-badge">${peer.completion_rate || 0}%</span>
         </div>
@@ -1433,8 +1457,18 @@ function renderStudyMatches(currentProfile, m) {
           }
         </div>
       </div>
-      <button type="button" class="btn btn-outline btn-sm full-width" onclick="connectBuddy(this, '${escapeHtml(peer.fullname)}')">Gửi lời mời học cùng</button>
+      <div class="match-actions-row">
+        <button type="button" class="btn btn-outline btn-sm btn-invite">Gửi lời mời</button>
+        <button type="button" class="btn btn-primary btn-sm btn-chat-peer">Nhắn tin</button>
+      </div>
     `;
+    card.querySelector('.btn-invite').addEventListener('click', ev => {
+      window.connectBuddy(ev.currentTarget, peer.fullname);
+    });
+    card.querySelector('.btn-chat-peer').addEventListener('click', () => {
+      switchView('messages');
+      openChatWithPeer(peer);
+    });
     container.appendChild(card);
   });
 }
@@ -1527,23 +1561,80 @@ document.getElementById('quickFeedbackForm').addEventListener('submit', async e 
   const favorite_feature = document.getElementById('fbFeature').value;
   const comment = document.getElementById('fbComment').value.trim();
   const submitBtn = document.getElementById('feedbackSubmitBtn');
+  const author_name = appState.profile?.fullname || 'Học viên';
+  const author_username = appState.profile?.username || 'hocvien';
 
   if (!comment) return;
   submitBtn.disabled = true;
   submitBtn.textContent = 'Đang gửi...';
 
   try {
+    const newEntry = {
+      id: Date.now(),
+      user_id: appState.userId,
+      rating,
+      favorite_feature,
+      comment,
+      author_name,
+      author_username,
+      created_at: new Date().toISOString()
+    };
+
     if (appState.mode === 'remote') {
-      await backend.from('feedbacks').insert({
-        user_id: appState.userId,
-        rating,
-        favorite_feature,
-        comment
-      });
+      let { data, error } = await backend
+        .from('feedbacks')
+        .insert({
+          user_id: appState.userId,
+          rating,
+          favorite_feature,
+          comment,
+          author_name,
+          author_username
+        })
+        .select()
+        .maybeSingle();
+
+      // Dự phòng nếu chưa chạy lệnh alter table thêm author_name/author_username
+      if (error && (error.message || '').toLowerCase().includes('column')) {
+        const retry = await backend
+          .from('feedbacks')
+          .insert({ user_id: appState.userId, rating, favorite_feature, comment })
+          .select()
+          .maybeSingle();
+        if (retry.error) throw retry.error;
+        data = retry.data ? { ...retry.data, author_name, author_username } : null;
+      } else if (error) {
+        throw error;
+      }
+
+      recentFeedbacks.unshift(data || newEntry);
+    } else {
+      recentFeedbacks.unshift(newEntry);
+      localStorage.setItem(STORAGE_FEEDBACKS, JSON.stringify(recentFeedbacks.slice(0, 30)));
     }
+
+    // Gửi thêm về email qua Formspree nếu có cấu hình trong config.js
+    if (CFG.FORMSPREE_ENDPOINT && CFG.FORMSPREE_ENDPOINT.startsWith('https://')) {
+      try {
+        await fetch(CFG.FORMSPREE_ENDPOINT, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+          body: JSON.stringify({
+            name: `${author_name} (@${author_username})`,
+            rating: `${rating}/5`,
+            feature: FEATURE_LABELS[favorite_feature] || favorite_feature,
+            comment
+          })
+        });
+      } catch (mailErr) {
+        console.warn('Formspree warning:', mailErr);
+      }
+    }
+
+    renderRecentFeedbacks();
     document.getElementById('feedbackSuccessMsg').classList.remove('hidden');
     document.getElementById('fbComment').value = '';
-    showToast('Cảm ơn bạn đã gửi đánh giá.', 'success');
+    showToast('Cảm ơn bạn! Đánh giá đã được ghi nhận và hiển thị.', 'success');
   } catch (err) {
     showToast('Chưa thể gửi đánh giá lúc này. Vui lòng thử lại.', 'error');
   } finally {
@@ -1553,19 +1644,25 @@ document.getElementById('quickFeedbackForm').addEventListener('submit', async e 
 });
 
 // ================= KHỞI CHẠY =================
-function enterApp() {
+async function enterApp() {
   document.getElementById('authPortal').classList.add('hidden');
   document.getElementById('appShell').classList.remove('hidden');
   const today = new Date();
   lastRenderedDateStr = getLocalDateStr(today);
+  selectedCalDate = lastRenderedDateStr;
   document.getElementById('deadlineInput').value = lastRenderedDateStr;
   document.getElementById('currentDateLabel').textContent = today.toLocaleDateString('vi-VN');
   document.getElementById('heroDateLine').textContent =
     `Kế hoạch học tập • ${today.toLocaleDateString('vi-VN', { weekday: 'long', day: '2-digit', month: '2-digit', year: 'numeric' })}`;
+  const schedCdEl = document.getElementById('scheduleMidnightCountdown');
+  if (schedCdEl) schedCdEl.textContent = getCountdownToMidnight();
   if (CFG.GOOGLE_FORM_URL) {
     document.getElementById('googleFormLink').href = CFG.GOOGLE_FORM_URL;
   }
   startMidnightWatcher();
+  await Promise.all([loadSchedules(), loadFeedbacks()]);
+  await runAutoEndOfDayCheck();
+  setupMessagesRealtime();
   renderAll();
 }
 
@@ -1594,6 +1691,701 @@ async function bootstrap() {
       enterApp();
     }
   }
+}
+
+
+// ================= V6: TỰ ĐỘNG KIỂM TRA CUỐI NGÀY =================
+async function runAutoEndOfDayCheck() {
+  if (!appState.profile) return;
+  const today = getLocalDateStr();
+  let missedCount = 0;
+
+  for (const task of appState.tasks) {
+    if (task.status === 'pending' && task.deadline && task.deadline < today) {
+      task.status = 'missed';
+      task.late_count = (task.late_count || 0) + 1;
+      appState.profile.xp = Math.max(0, (appState.profile.xp || 0) - 30);
+      missedCount += 1;
+      if (appState.mode === 'remote') {
+        await backend
+          .from('tasks')
+          .update({ status: 'missed', late_count: task.late_count })
+          .eq('id', task.id)
+          .eq('user_id', appState.userId);
+      }
+    }
+  }
+
+  if (missedCount > 0) {
+    appState.profile.streak = Math.max(0, (appState.profile.streak || 0) - 1);
+    document.getElementById('penaltyAlertBadge')?.classList.remove('hidden');
+    await syncProfileStats();
+    showToast(`Tự động ghi nhận ${missedCount} nhiệm vụ quá hạn (-${missedCount * 30} XP).`, 'error');
+  }
+
+  const todayTasks = appState.tasks.filter(t => t.deadline === today);
+  const allTodayDone = todayTasks.length > 0 && todayTasks.every(t => t.status === 'done');
+  const checkinState = getCheckinState(appState.profile);
+
+  if (allTodayDone && !checkinState.checkedInToday && !checkinState.isFinished) {
+    await performDailyCheckIn(25, 'endday');
+  }
+
+  const updatedState = getCheckinState(appState.profile);
+  const statusEl = document.getElementById('autoDayStatusText');
+  if (statusEl) {
+    if (updatedState.isFinished) {
+      statusEl.textContent = 'Chúc mừng bạn đã hoàn thành trọn vẹn thử thách 21 ngày!';
+    } else if (updatedState.checkedInToday) {
+      statusEl.textContent = 'Hôm nay đã chốt điểm danh tự động. Ngày kế tiếp sẽ mở vào 00:00.';
+    } else {
+      statusEl.textContent = 'Hệ thống tự ghi nhận bài quá hạn, tự chốt điểm danh khi xong hết bài hôm nay.';
+    }
+  }
+}
+
+// ================= V6: QUẢN LÝ MÔN HỌC & SỬA NHIỆM VỤ =================
+let editingSubjectOld = null;
+let editingTaskId = null;
+
+function renderSubjectManager() {
+  const wrap = document.getElementById('subjectManagerList');
+  if (!wrap) return;
+  const counts = {};
+  appState.tasks.forEach(t => {
+    counts[t.subject] = (counts[t.subject] || 0) + 1;
+  });
+  const entries = Object.entries(counts);
+  if (entries.length === 0) {
+    wrap.innerHTML = '<div class="empty-state full-span">Chưa có môn học nào đang theo dõi. Thêm nhiệm vụ đầu tiên ở biểu mẫu trên.</div>';
+    return;
+  }
+  wrap.innerHTML = '';
+  entries.forEach(([subj, count]) => {
+    const card = document.createElement('div');
+    card.className = 'subject-manage-card';
+    card.innerHTML = `
+      <div>
+        <strong>${escapeHtml(subj)}</strong>
+        <span class="subject-manage-count">(${count} bài)</span>
+      </div>
+      <button type="button" class="btn-chip btn-rename-subj">Đổi tên</button>
+      <button type="button" class="btn-chip miss btn-delete-subj">Hủy môn</button>
+    `;
+    card.querySelector('.btn-rename-subj').addEventListener('click', () => openEditSubjectModal(subj));
+    card.querySelector('.btn-delete-subj').addEventListener('click', () => deleteSubject(subj));
+    wrap.appendChild(card);
+  });
+}
+
+function openEditSubjectModal(oldName) {
+  editingSubjectOld = oldName;
+  document.getElementById('editSubjectOldLabel').textContent = `Tên hiện tại: ${oldName}`;
+  document.getElementById('editSubjectNewInput').value = oldName;
+  document.getElementById('editSubjectModal').classList.remove('hidden');
+}
+
+document.getElementById('closeEditSubjectModal').addEventListener('click', () => {
+  document.getElementById('editSubjectModal').classList.add('hidden');
+});
+document.getElementById('cancelEditSubjectBtn').addEventListener('click', () => {
+  document.getElementById('editSubjectModal').classList.add('hidden');
+});
+
+document.getElementById('editSubjectForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  const newName = document.getElementById('editSubjectNewInput').value.trim();
+  if (!newName || !editingSubjectOld || newName === editingSubjectOld) {
+    document.getElementById('editSubjectModal').classList.add('hidden');
+    return;
+  }
+  if (appState.mode === 'remote') {
+    const { error } = await backend
+      .from('tasks')
+      .update({ subject: newName })
+      .eq('user_id', appState.userId)
+      .eq('subject', editingSubjectOld);
+    if (error) {
+      showToast('Không thể đổi tên môn học lúc này.', 'error');
+      return;
+    }
+  }
+  appState.tasks.forEach(t => {
+    if (t.subject === editingSubjectOld) t.subject = newName;
+  });
+  document.getElementById('editSubjectModal').classList.add('hidden');
+  await syncProfileStats();
+  renderAll();
+  showToast(`Đã đổi tên môn học thành "${newName}".`, 'success');
+});
+
+async function deleteSubject(subjectName) {
+  const ok = window.confirm(`Hủy môn "${subjectName}" sẽ xóa toàn bộ nhiệm vụ thuộc môn này. Bạn chắc chắn muốn tiếp tục?`);
+  if (!ok) return;
+  if (appState.mode === 'remote') {
+    const { error } = await backend
+      .from('tasks')
+      .delete()
+      .eq('user_id', appState.userId)
+      .eq('subject', subjectName);
+    if (error) {
+      showToast('Không thể hủy môn học lúc này.', 'error');
+      return;
+    }
+  }
+  appState.tasks = appState.tasks.filter(t => t.subject !== subjectName);
+  await syncProfileStats();
+  renderAll();
+  showToast(`Đã hủy môn học "${subjectName}".`);
+}
+
+window.openEditTaskModal = function (taskId) {
+  const task = appState.tasks.find(t => t.id === taskId);
+  if (!task) return;
+  editingTaskId = taskId;
+  document.getElementById('editTaskSubjectInput').value = task.subject;
+  document.getElementById('editTaskTitleInput').value = task.title;
+  document.getElementById('editTaskDeadlineInput').value = task.deadline;
+  document.getElementById('editTaskXpInput').value = String(task.xp || 40);
+  document.getElementById('editTaskModal').classList.remove('hidden');
+};
+
+document.getElementById('closeEditTaskModal').addEventListener('click', () => {
+  document.getElementById('editTaskModal').classList.add('hidden');
+});
+document.getElementById('cancelEditTaskBtn').addEventListener('click', () => {
+  document.getElementById('editTaskModal').classList.add('hidden');
+});
+
+document.getElementById('editTaskForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  const task = appState.tasks.find(t => t.id === editingTaskId);
+  if (!task) return;
+  const subject = document.getElementById('editTaskSubjectInput').value.trim();
+  const title = document.getElementById('editTaskTitleInput').value.trim();
+  const deadline = document.getElementById('editTaskDeadlineInput').value;
+  const xp = Math.min(200, Math.max(5, parseInt(document.getElementById('editTaskXpInput').value, 10) || 40));
+
+  if (appState.mode === 'remote') {
+    const { error } = await backend
+      .from('tasks')
+      .update({ subject, title, deadline, xp })
+      .eq('id', task.id)
+      .eq('user_id', appState.userId);
+    if (error) {
+      showToast('Không thể cập nhật nhiệm vụ.', 'error');
+      return;
+    }
+  }
+  task.subject = subject;
+  task.title = title;
+  task.deadline = deadline;
+  task.xp = xp;
+  document.getElementById('editTaskModal').classList.add('hidden');
+  await syncProfileStats();
+  renderAll();
+  showToast('Đã cập nhật nhiệm vụ.', 'success');
+});
+
+// ================= V6: TÌM KIẾM BẠN HỌC =================
+document.getElementById('buddySearchInput').addEventListener('input', () => {
+  if (!appState.profile) return;
+  renderStudyMatches(appState.profile, computeMetrics(appState.profile, appState.tasks));
+});
+
+// ================= V6: ĐỒNG HỒ ĐẾM NGƯỢC & LỊCH HỌC =================
+const STORAGE_SCHEDULES = 'breaktheloop_schedules_v1';
+let timerTotalSec = 25 * 60;
+let timerRemainSec = 25 * 60;
+let timerMode = 'focus';
+let timerInterval = null;
+let calViewDate = new Date();
+let selectedCalDate = getLocalDateStr();
+let schedulesList = [];
+
+function formatMMSS(sec) {
+  const m = String(Math.floor(sec / 60)).padStart(2, '0');
+  const s = String(sec % 60).padStart(2, '0');
+  return `${m}:${s}`;
+}
+
+function updateTimerUI() {
+  const disp = document.getElementById('focusTimerDisplay');
+  const bar = document.getElementById('focusTimerProgress');
+  if (disp) disp.textContent = formatMMSS(Math.max(0, timerRemainSec));
+  if (bar) {
+    const pct = timerTotalSec > 0 ? Math.max(0, Math.min(100, (timerRemainSec / timerTotalSec) * 100)) : 0;
+    bar.style.width = `${pct}%`;
+  }
+}
+
+function playFinishBeep() {
+  try {
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const osc = ctx.createOscillator();
+    osc.type = 'sine';
+    osc.frequency.value = 660;
+    osc.connect(ctx.destination);
+    osc.start();
+    setTimeout(() => { osc.stop(); ctx.close(); }, 340);
+  } catch {}
+}
+
+function setTimerMinutes(mins, mode = 'focus') {
+  clearInterval(timerInterval);
+  timerInterval = null;
+  timerMode = mode;
+  timerTotalSec = Math.max(1, mins) * 60;
+  timerRemainSec = timerTotalSec;
+  updateTimerUI();
+  document.getElementById('timerStartPauseBtn').textContent = 'Bắt đầu';
+  document.getElementById('focusTimerStatus').textContent =
+    mode === 'break'
+      ? `Đã đặt giờ nghỉ ${mins} phút`
+      : `Đã đặt phiên tập trung ${mins} phút (+10 XP khi hoàn thành)`;
+}
+
+document.querySelectorAll('.preset-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.preset-btn').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    const mins = parseInt(btn.dataset.minutes, 10);
+    const mode = btn.dataset.mode || 'focus';
+    document.getElementById('customMinutesInput').value = String(mins);
+    setTimerMinutes(mins, mode);
+  });
+});
+
+document.getElementById('applyCustomTimerBtn').addEventListener('click', () => {
+  const mins = Math.min(180, Math.max(1, parseInt(document.getElementById('customMinutesInput').value, 10) || 25));
+  document.querySelectorAll('.preset-btn').forEach(b => b.classList.remove('active'));
+  setTimerMinutes(mins, 'focus');
+});
+
+document.getElementById('timerStartPauseBtn').addEventListener('click', () => {
+  const btn = document.getElementById('timerStartPauseBtn');
+  if (timerInterval) {
+    clearInterval(timerInterval);
+    timerInterval = null;
+    btn.textContent = 'Tiếp tục';
+    document.getElementById('focusTimerStatus').textContent = 'Đang tạm dừng';
+    return;
+  }
+  btn.textContent = 'Tạm dừng';
+  document.getElementById('focusTimerStatus').textContent =
+    timerMode === 'break' ? 'Đang nghỉ giải lao...' : 'Đang tập trung...';
+  timerInterval = setInterval(async () => {
+    timerRemainSec -= 1;
+    updateTimerUI();
+    if (timerRemainSec <= 0) {
+      clearInterval(timerInterval);
+      timerInterval = null;
+      btn.textContent = 'Bắt đầu';
+      playFinishBeep();
+      if (timerMode === 'focus' && appState.profile) {
+        document.getElementById('focusTimerStatus').textContent = 'Hoàn thành phiên tập trung (+10 XP)!';
+        appState.profile.xp = (appState.profile.xp || 0) + 10;
+        await syncProfileStats();
+        renderAll();
+        showToast('Xuất sắc! Hoàn thành phiên tập trung (+10 XP).', 'success');
+      } else {
+        document.getElementById('focusTimerStatus').textContent = 'Hết giờ nghỉ — sẵn sàng quay lại học!';
+        showToast('Hết giờ nghỉ, quay lại phiên học tiếp theo nhé.');
+      }
+      timerRemainSec = timerTotalSec;
+      updateTimerUI();
+    }
+  }, 1000);
+});
+
+document.getElementById('timerResetBtn').addEventListener('click', () => {
+  setTimerMinutes(Math.round(timerTotalSec / 60), timerMode);
+});
+
+async function loadSchedules() {
+  if (!appState.userId) return;
+  if (appState.mode === 'remote') {
+    const { data, error } = await backend
+      .from('study_schedules')
+      .select('*')
+      .eq('user_id', appState.userId)
+      .order('schedule_date', { ascending: true })
+      .order('start_time', { ascending: true });
+    if (!error && data) {
+      schedulesList = data;
+    } else if (error) {
+      schedulesList = [];
+      console.warn('Schedules load note:', error.message);
+    }
+  } else {
+    try {
+      const map = JSON.parse(localStorage.getItem(STORAGE_SCHEDULES)) || {};
+      schedulesList = map[appState.userId] || [];
+    } catch {
+      schedulesList = [];
+    }
+  }
+}
+
+function saveLocalSchedules() {
+  try {
+    const map = JSON.parse(localStorage.getItem(STORAGE_SCHEDULES)) || {};
+    map[appState.userId] = schedulesList;
+    localStorage.setItem(STORAGE_SCHEDULES, JSON.stringify(map));
+  } catch {}
+}
+
+function renderCalendarAndSchedules() {
+  const grid = document.getElementById('calendarDaysGrid');
+  const monthLabel = document.getElementById('calendarMonthLabel');
+  if (!grid || !monthLabel) return;
+
+  const year = calViewDate.getFullYear();
+  const month = calViewDate.getMonth();
+  monthLabel.textContent = `Tháng ${month + 1}/${year}`;
+  const firstDay = new Date(year, month, 1);
+  const startOffset = (firstDay.getDay() + 6) % 7;
+  const daysInMonth = new Date(year, month + 1, 0).getDate();
+  const todayStr = getLocalDateStr();
+
+  grid.innerHTML = '';
+  for (let i = 0; i < startOffset; i++) {
+    const blank = document.createElement('div');
+    blank.className = 'cal-day-cell empty';
+    grid.appendChild(blank);
+  }
+  for (let d = 1; d <= daysInMonth; d++) {
+    const ds = `${year}-${String(month + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+    const hasTask = appState.tasks.some(t => t.deadline === ds);
+    const hasSched = schedulesList.some(s => s.schedule_date === ds);
+    const cell = document.createElement('button');
+    cell.type = 'button';
+    cell.className = `cal-day-cell${ds === todayStr ? ' today' : ''}${ds === selectedCalDate ? ' selected' : ''}`;
+    cell.innerHTML = `<span>${d}</span><span class="cal-dot-row">${hasTask ? '<i class="cal-dot"></i>' : ''}${hasSched ? '<i class="cal-dot sched"></i>' : ''}</span>`;
+    cell.addEventListener('click', () => {
+      selectedCalDate = ds;
+      renderCalendarAndSchedules();
+    });
+    grid.appendChild(cell);
+  }
+
+  document.getElementById('selectedDateTitle').textContent = `Khung giờ ngày ${formatShortDate(selectedCalDate)}`;
+
+  const dlEl = document.getElementById('scheduleDayDeadlines');
+  const dayTasks = appState.tasks.filter(t => t.deadline === selectedCalDate);
+  if (dayTasks.length > 0) {
+    const titles = dayTasks.map(t => escapeHtml(`${t.subject}: ${t.title}`)).join(' • ');
+    dlEl.innerHTML = `<div class="schedule-deadlines-box"><strong>Hạn nhiệm vụ trong ngày (${dayTasks.length}):</strong> ${titles}</div>`;
+  } else {
+    dlEl.innerHTML = '';
+  }
+
+  const listEl = document.getElementById('scheduleDayItems');
+  const dayScheds = schedulesList
+    .filter(s => s.schedule_date === selectedCalDate)
+    .sort((a, b) => (a.start_time || '').localeCompare(b.start_time || ''));
+
+  if (dayScheds.length === 0) {
+    listEl.innerHTML = '<div class="empty-state">Chưa có ca học nào được đặt trong ngày này.</div>';
+    return;
+  }
+  listEl.innerHTML = '';
+  dayScheds.forEach(item => {
+    const card = document.createElement('div');
+    card.className = 'task-card';
+    card.innerHTML = `
+      <div class="task-meta">
+        <div class="task-subject-row">
+          <span class="subject-tag">${escapeHtml(item.start_time)} – ${escapeHtml(item.end_time)}</span>
+          <span class="xp-tag">${escapeHtml(item.subject)}</span>
+        </div>
+        <h4>${escapeHtml(item.note || item.subject)}</h4>
+      </div>
+      <div class="task-actions">
+        <button type="button" class="btn-chip ${item.is_done ? 'view-proof' : 'verify'} btn-toggle-sched">${item.is_done ? 'Đã xong' : 'Đánh dấu xong'}</button>
+        <button type="button" class="btn-chip miss btn-del-sched">Xóa</button>
+      </div>
+    `;
+    card.querySelector('.btn-toggle-sched').addEventListener('click', async () => {
+      item.is_done = !item.is_done;
+      if (appState.mode === 'remote') {
+        await backend.from('study_schedules').update({ is_done: item.is_done }).eq('id', item.id).eq('user_id', appState.userId);
+      } else {
+        saveLocalSchedules();
+      }
+      renderCalendarAndSchedules();
+    });
+    card.querySelector('.btn-del-sched').addEventListener('click', async () => {
+      if (appState.mode === 'remote') {
+        await backend.from('study_schedules').delete().eq('id', item.id).eq('user_id', appState.userId);
+      }
+      schedulesList = schedulesList.filter(s => s.id !== item.id);
+      if (appState.mode !== 'remote') saveLocalSchedules();
+      renderCalendarAndSchedules();
+    });
+    listEl.appendChild(card);
+  });
+}
+
+document.getElementById('calPrevMonthBtn').addEventListener('click', () => {
+  calViewDate.setMonth(calViewDate.getMonth() - 1);
+  renderCalendarAndSchedules();
+});
+document.getElementById('calNextMonthBtn').addEventListener('click', () => {
+  calViewDate.setMonth(calViewDate.getMonth() + 1);
+  renderCalendarAndSchedules();
+});
+
+document.getElementById('addScheduleForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  const start_time = document.getElementById('schedStartInput').value;
+  const end_time = document.getElementById('schedEndInput').value;
+  if (end_time <= start_time) {
+    showToast('Giờ kết thúc phải sau giờ bắt đầu.', 'error');
+    return;
+  }
+  const payload = {
+    schedule_date: selectedCalDate,
+    start_time,
+    end_time,
+    subject: document.getElementById('schedSubjectInput').value.trim(),
+    note: document.getElementById('schedNoteInput').value.trim(),
+    is_done: false
+  };
+  if (appState.mode === 'remote') {
+    const { data, error } = await backend
+      .from('study_schedules')
+      .insert({ ...payload, user_id: appState.userId })
+      .select()
+      .single();
+    if (error) {
+      showToast('Chưa thể lưu khung giờ. Hãy đảm bảo đã chạy supabase-setup.sql mới nhất.', 'error');
+      return;
+    }
+    schedulesList.push(data);
+  } else {
+    schedulesList.push({ ...payload, id: Date.now() });
+    saveLocalSchedules();
+  }
+  e.target.reset();
+  document.getElementById('schedStartInput').value = '19:30';
+  document.getElementById('schedEndInput').value = '20:30';
+  renderCalendarAndSchedules();
+  showToast('Đã thêm ca học vào lịch.', 'success');
+});
+
+// ================= V6: NHẮN TIN CÙNG BẠN BÈ =================
+const STORAGE_MESSAGES = 'breaktheloop_messages_v1';
+let activeChatPeer = null;
+let chatMessages = [];
+
+function setupMessagesRealtime() {
+  if (appState.mode !== 'remote' || !backend || !appState.userId || window.__chatChannel) return;
+  try {
+    window.__chatChannel = backend
+      .channel(`messages-user-${appState.userId}`)
+      .on(
+        'postgres_changes',
+        { event: 'INSERT', schema: 'public', table: 'messages', filter: `receiver_id=eq.${appState.userId}` },
+        payload => {
+          const msg = payload.new;
+          if (activeChatPeer && msg && msg.sender_id === activeChatPeer.id) {
+            chatMessages.push(msg);
+            renderChatMessages();
+          } else if (msg) {
+            showToast('Bạn có tin nhắn mới từ bạn học!');
+          }
+        }
+      )
+      .subscribe();
+  } catch (err) {
+    console.warn('Realtime chat unavailable:', err);
+  }
+}
+
+function getLocalChatKey(peerId) {
+  return `${appState.userId || 'local'}::${peerId}`;
+}
+
+function renderChatFriendList() {
+  const listEl = document.getElementById('chatFriendList');
+  if (!listEl || !appState.profile) return;
+  const q = (document.getElementById('chatFriendSearchInput')?.value || '').trim().toLowerCase();
+  const peers = appState.allProfiles.filter(p => p.id !== appState.profile.id && (
+    !q || (p.fullname || '').toLowerCase().includes(q) || (p.username || '').toLowerCase().includes(q)
+  ));
+  listEl.innerHTML = '';
+  if (peers.length === 0) {
+    listEl.innerHTML = '<div style="padding:14px;font-size:12.5px;color:#64748B;">Không tìm thấy bạn học phù hợp.</div>';
+    return;
+  }
+  peers.forEach(peer => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `chat-friend-item${activeChatPeer?.id === peer.id ? ' active' : ''}`;
+    btn.innerHTML = `<strong>${escapeHtml(peer.fullname)}</strong><span>@${escapeHtml(peer.username || 'hocvien')} • ${peer.streak || 0} ngày chuỗi</span>`;
+    btn.addEventListener('click', () => openChatWithPeer(peer));
+    listEl.appendChild(btn);
+  });
+}
+
+document.getElementById('chatFriendSearchInput').addEventListener('input', renderChatFriendList);
+document.getElementById('chatRefreshBtn').addEventListener('click', () => {
+  if (activeChatPeer) openChatWithPeer(activeChatPeer);
+});
+
+async function openChatWithPeer(peer) {
+  activeChatPeer = peer;
+  document.getElementById('chatActiveName').textContent = peer.fullname;
+  document.getElementById('chatActiveMeta').textContent = `@${peer.username || 'hocvien'} • ${(peer.subjects || []).length} môn học`;
+  document.getElementById('chatMessageInput').disabled = false;
+  document.getElementById('chatSendBtn').disabled = false;
+  document.getElementById('chatRefreshBtn').classList.toggle('hidden', appState.mode !== 'remote');
+  renderChatFriendList();
+
+  if (appState.mode === 'remote') {
+    const { data, error } = await backend
+      .from('messages')
+      .select('*')
+      .or(`and(sender_id.eq.${appState.userId},receiver_id.eq.${peer.id}),and(sender_id.eq.${peer.id},receiver_id.eq.${appState.userId})`)
+      .order('created_at', { ascending: true });
+    chatMessages = (!error && data) ? data : [];
+    if (error) showToast('Không thể tải tin nhắn. Hãy kiểm tra bảng messages trên Supabase.', 'error');
+  } else {
+    try {
+      const store = JSON.parse(localStorage.getItem(STORAGE_MESSAGES)) || {};
+      chatMessages = store[getLocalChatKey(peer.id)] || [];
+    } catch {
+      chatMessages = [];
+    }
+  }
+  renderChatMessages();
+}
+
+function renderChatMessages() {
+  const box = document.getElementById('chatMessagesBox');
+  if (!box) return;
+  box.innerHTML = '';
+  if (chatMessages.length === 0) {
+    box.innerHTML = '<div class="empty-state">Hãy gửi lời chào đầu tiên để bắt đầu học cùng nhau.</div>';
+    return;
+  }
+  chatMessages.forEach(msg => {
+    const isMine = msg.sender_id === appState.userId;
+    const div = document.createElement('div');
+    div.className = `chat-bubble ${isMine ? 'mine' : 'theirs'}`;
+    const timeStr = msg.created_at
+      ? new Date(msg.created_at).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })
+      : '';
+    div.innerHTML = `${escapeHtml(msg.content)}<small>${timeStr}</small>`;
+    box.appendChild(div);
+  });
+  box.scrollTop = box.scrollHeight;
+}
+
+document.getElementById('chatSendForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  if (!activeChatPeer) return;
+  const input = document.getElementById('chatMessageInput');
+  const content = input.value.trim();
+  if (!content) return;
+  input.value = '';
+
+  const newMsg = {
+    sender_id: appState.userId,
+    receiver_id: activeChatPeer.id,
+    content,
+    created_at: new Date().toISOString()
+  };
+
+  if (appState.mode === 'remote') {
+    const { data, error } = await backend.from('messages').insert(newMsg).select().single();
+    if (error) {
+      showToast('Chưa thể gửi tin nhắn. Hãy chạy supabase-setup.sql mới nhất trên Supabase.', 'error');
+      return;
+    }
+    chatMessages.push(data);
+    renderChatMessages();
+  } else {
+    const targetPeer = activeChatPeer;
+    const key = getLocalChatKey(targetPeer.id);
+    chatMessages.push({ ...newMsg, id: Date.now() });
+    const store = JSON.parse(localStorage.getItem(STORAGE_MESSAGES)) || {};
+    store[key] = chatMessages;
+    localStorage.setItem(STORAGE_MESSAGES, JSON.stringify(store));
+    renderChatMessages();
+
+    // Trả lời mô phỏng nhẹ nhàng ở chế độ tài khoản mẫu
+    if (String(targetPeer.id).startsWith('peer-') && chatMessages.filter(m => m.sender_id === appState.userId).length === 1) {
+      setTimeout(() => {
+        const reply = {
+          id: Date.now() + 1,
+          sender_id: targetPeer.id,
+          receiver_id: appState.userId,
+          content: `Chào ${appState.profile?.fullname || 'bạn'}! Cùng nhau giữ chuỗi học tập hôm nay nhé.`,
+          created_at: new Date().toISOString()
+        };
+        const latest = JSON.parse(localStorage.getItem(STORAGE_MESSAGES)) || {};
+        latest[key] = [...(latest[key] || []), reply];
+        localStorage.setItem(STORAGE_MESSAGES, JSON.stringify(latest));
+        if (activeChatPeer?.id === targetPeer.id) {
+          chatMessages = latest[key];
+          renderChatMessages();
+        }
+      }, 900);
+    }
+  }
+});
+
+// ================= V6: ĐÁNH GIÁ & GÓP Ý THỰC TẾ =================
+const STORAGE_FEEDBACKS = 'breaktheloop_feedbacks_v1';
+let recentFeedbacks = [];
+
+async function loadFeedbacks() {
+  if (appState.mode === 'remote') {
+    const { data, error } = await backend
+      .from('feedbacks')
+      .select('*')
+      .order('created_at', { ascending: false })
+      .limit(20);
+    recentFeedbacks = (!error && data) ? data : [];
+  } else {
+    try {
+      recentFeedbacks = JSON.parse(localStorage.getItem(STORAGE_FEEDBACKS)) || [];
+    } catch {
+      recentFeedbacks = [];
+    }
+  }
+}
+
+function renderRecentFeedbacks() {
+  const listEl = document.getElementById('recentFeedbackList');
+  const badgeEl = document.getElementById('avgRatingBadge');
+  if (!listEl || !badgeEl) return;
+  if (recentFeedbacks.length === 0) {
+    badgeEl.textContent = 'Chưa có đánh giá';
+    listEl.innerHTML = '<div class="empty-state">Chưa có góp ý nào được ghi nhận. Hãy là người đầu tiên chia sẻ!</div>';
+    return;
+  }
+  const avg = (recentFeedbacks.reduce((s, f) => s + (Number(f.rating) || 0), 0) / recentFeedbacks.length).toFixed(1);
+  badgeEl.textContent = `Trung bình ${avg}/5 (${recentFeedbacks.length} lượt)`;
+  listEl.innerHTML = '';
+  recentFeedbacks.forEach(fb => {
+    const ratingVal = Math.min(5, Math.max(1, Number(fb.rating) || 5));
+    const dateStr = fb.created_at ? new Date(fb.created_at).toLocaleDateString('vi-VN') : '';
+    const featName = FEATURE_LABELS[fb.favorite_feature] || fb.favorite_feature || '';
+    const card = document.createElement('div');
+    card.className = 'feedback-entry-card';
+    card.innerHTML = `
+      <div class="feedback-entry-head">
+        <strong>${escapeHtml(fb.author_name || 'Học viên')}</strong>
+        <span style="color:#D97706;font-weight:700;letter-spacing:1px;">${'★'.repeat(ratingVal)}${'☆'.repeat(5 - ratingVal)}</span>
+      </div>
+      <p style="font-size:13px;color:#475569;">${escapeHtml(fb.comment)}</p>
+      <div class="feedback-entry-meta">${featName ? escapeHtml(featName) : ''}${featName && dateStr ? ' • ' : ''}${dateStr}</div>
+    `;
+    listEl.appendChild(card);
+  });
 }
 
 bootstrap();
